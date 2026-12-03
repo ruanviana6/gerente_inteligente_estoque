@@ -9,6 +9,7 @@ import streamlit as st
 
 from analytics.occupancy import avisos_ocupacao
 from web.errors import AuthorizationError
+from web.quadro_prioridades import resumo_comercial_didatico
 from web.sales_page import vendas
 from web.theme import page_header
 
@@ -120,7 +121,8 @@ def comercial(servico, contexto) -> None:
     if not registros:
         st.info("Nenhum insight pré-calculado está disponível para esta fonte e visão.")
     else:
-        st.subheader("Atenções prioritárias")
+        resumo_comercial_didatico(registros, dimensao, ALERTAS)
+        st.subheader("Atenções prioritárias (detalhe)")
         for item in registros:
             st.markdown("**" + ALERTAS.get(item["alert_code"], "Variação observada") + "**")
             if dimensao == "customer":
