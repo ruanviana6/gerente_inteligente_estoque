@@ -53,10 +53,11 @@ def render_atualidade(meta: dict | None, calculado_em: object = None) -> str:
     """Mostra o que está atrasado ou incompleto; devolve o pior nível encontrado."""
     sinais = avaliar_atualidade(meta, hoje_local().date(), calculado_em)
     for sinal in sinais:
+        # Dado atrasado não é falha do sistema: aviso (não erro), com ícone próprio para o nível crítico.
         if sinal.nivel == "critico":
-            st.error(f"{sinal.titulo}. {sinal.detalhe}")
+            st.warning(f"Crítico: {sinal.titulo}. {sinal.detalhe}", icon="🔴")
         elif sinal.nivel == "atencao":
-            st.warning(f"{sinal.titulo}. {sinal.detalhe}")
+            st.warning(f"{sinal.titulo}. {sinal.detalhe}", icon="🟠")
     if all(s.nivel == "ok" for s in sinais):
         st.caption("Dados em dia: " + " · ".join(s.titulo for s in sinais) + ".")
     return nivel_geral(sinais)
