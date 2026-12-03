@@ -15,10 +15,13 @@ import pandas as pd
 import streamlit as st
 
 from dados import hoje_local
+from previsao.lote import demanda_no_prazo
 from reposicao.apresentacao import projetar_painel
 from reposicao.embalagens import ler_embalagens
+from web.alertas_produto import estado_saldo
 from web.downloads import csv_export
 from web.errors import AuthorizationError
+from web.gestor_ui import bloco_previsao, etiquetas_saldo, render_atualidade
 from web.insights import gerar_insights
 from web.real_batch_replenishment_page import quadro_reposicao_real_controls
 from web.real_catalog_stock_page import real_catalog_controls
@@ -76,7 +79,7 @@ ROTULOS = {
     "snapshot_date": "Data do estoque", "period_start": "Início do histórico",
     "period_end": "Fim do histórico", "source": "Origem", "action": "Ação",
     "quantidade": "Quantidade (un.)", "observacao": "Observação",
-    "previsao_30": "Demanda em 30 dias", "caixas": "Caixas sugeridas", "unidades": "Unidades sugeridas",
+    "previsao_30": "Demanda em 30 dias", "demanda_prazo": "Demanda até a chegada (un.)", "caixas": "Caixas sugeridas", "unidades": "Unidades sugeridas",
     "solicitar_ate": "Solicitar até", "chegada": "Chegada estimada",
 }
 TONS_STATUS = {"Ruptura": "danger", "Crítico": "danger", "Baixo": "warning",
@@ -172,6 +175,7 @@ def _carregar(servico: Any, modulo: str, contexto: Any) -> dict | None:
         dados = servico.load_inventory(modulo)
     _validar_contexto(contexto, dados.get("_access_context"))
     _origem(dados)
+    render_atualidade(dados.get("metadata"))
     if dados["panel"].empty:
         st.info("Ainda não há base canônica de estoque e vendas para calcular indicadores. Use a fotografia real acima ou a triagem na Reposição Inteligente; não gere sugestões com dados incompletos.")
         return None
@@ -202,6 +206,13 @@ def _flash(painel: pd.DataFrame, contexto: Any) -> None:
             elif contexto.can("inventory.view"):
                 st.button("Conferir produtos", on_click=_navegar, args=("Estoque", ""),
                           key="insight_acao", type="primary")
+
+
+def _produto_em_foco(codigos: Any, chave: str) -> None:
+    """Pré-seleciona o produto vindo de um alerta, uma única vez, se ele existir na lista."""
+    foco = st.session_state.pop("_produto_foco", None)
+    if foco is not None and foco in set(codigos):
+        st.session_state[chave] = foco
 
 
 def _painel(servico: Any, contexto: Any) -> None:
@@ -252,6 +263,8 @@ def _estoque(servico: Any, contexto: Any) -> None:
     dados = _carregar(servico, "inventory.view", contexto)
     if dados is None:
         return
+    if st.session_state.get("_produto_foco") in set(dados["panel"]["codigo"]):
+        _limpar_filtros("estoque")
     vista, _ = _filtros(dados["panel"], "estoque")
     colunas = COLUNAS_ESTOQUE + (["custo_unitario", "capital_estoque"] if contexto.can("finance.view") else [])
     _tabela(vista, colunas, key="estoque_tabela")
@@ -261,7 +274,9 @@ def _estoque(servico: Any, contexto: Any) -> None:
         st.info("Nenhum produto corresponde aos filtros.")
         return
     opcoes = vista.set_index("codigo")["nome"].to_dict()
-    codigo = st.selectbox("Produto", list(opcoes), format_func=lambda sku: f"{sku} · {opcoes[sku]}")
+    _produto_em_foco(opcoes, "estoque_produto")
+    codigo = st.selectbox("Produto", list(opcoes), format_func=lambda sku: f"{sku} · {opcoes[sku]}",
+                          key="estoque_produto")
     item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
     with surface("flatter_produto"):
         st.subheader(str(item["nome"]))
@@ -269,6 +284,12 @@ def _estoque(servico: Any, contexto: Any) -> None:
         status_badge(str(item["status"]), tone=TONS_STATUS.get(str(item["status"]), "neutral"))
         if item["risco_prazo"]:
             status_badge("Risco antes da entrega", tone="danger")
+        try:
+            saldo_dia = pd.Timestamp(dados["metadata"]["snapshot_date"]).date()
+        except (KeyError, ValueError, TypeError):
+            saldo_dia = None
+        estado, velho = estado_saldo(item["estoque"], saldo_dia, hoje_local().date())
+        etiquetas_saldo(estado, velho)
         colunas = st.columns(4, gap="small", wrap=True)
         with colunas[0]:
             metric_card("Estoque", int(item["estoque"]), key="flatter_detalhe_estoque", width="stretch")
@@ -285,6 +306,8 @@ def _estoque(servico: Any, contexto: Any) -> None:
             st.warning(str(item["aviso_qualidade"]))
         if contexto.can("replenishment.view"):
             _explicar_reposicao(item)
+            if saldo_dia is not None:
+                bloco_previsao(dados, item, saldo_dia, True)
         if contexto.can("trends.view"):
             st.write("Tendência:", item["tendencia"])
             if contexto.can("finance.view"):
@@ -360,6 +383,8 @@ def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
     dados = _carregar(servico, modulo, contexto)
     if dados is None:
         return
+    if st.session_state.get("_produto_foco") in set(dados["panel"]["codigo"]):
+        _limpar_filtros("reposicao")
     vista, filtros = _filtros(dados["panel"], "reposicao")
     if not contexto.can("replenishment.view"):
         st.caption("Sua conta possui acesso às tendências, sem permissão para consultar sugestões de reposição.")
@@ -394,17 +419,25 @@ def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
     tabela = projecao.copy()
     for campo in ("previsao_30", "caixas", "unidades", "solicitar_ate"):
         tabela[campo] = tabela[campo].map(lambda valor: "Não calculável" if pd.isna(valor) else str(valor))
-    colunas_tabela = ["codigo", "nome", "estoque", "status", "previsao_30", "caixas", "unidades", "solicitar_ate", "observacao"]
+    prazo_demanda = demanda_no_prazo(vista).round(1)
+    prazo_demanda.index = vista["codigo"]
+    tabela["demanda_prazo"] = tabela["codigo"].map(prazo_demanda).map(
+        lambda valor: "Não calculável" if pd.isna(valor) else str(valor))
+    colunas_tabela = ["codigo", "nome", "estoque", "status", "demanda_prazo", "previsao_30", "caixas", "unidades",
+                      "solicitar_ate", "observacao"]
     if contexto.can("trends.view"):
         colunas_tabela.insert(4, "tendencia")
     _tabela(tabela, colunas_tabela, key="reposicao_tabela")
     if not projecao.empty:
         opcoes = vista.set_index("codigo")["nome"].to_dict()
+        _produto_em_foco(opcoes, "reposicao_produto")
         codigo = st.selectbox("Produto para conferir a sugestão", list(opcoes),
-                              format_func=lambda sku: f"{sku} · {opcoes[sku]}")
-        with st.expander("Por que sugeriu?", expanded=False):
-            item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
+                              format_func=lambda sku: f"{sku} · {opcoes[sku]}", key="reposicao_produto")
+        item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
+        etiquetas_saldo(*estado_saldo(item["estoque"], referencia, hoje_local().date()))
+        with st.expander("Por que sugeriu?", expanded=st.session_state.pop("_expandir_sugestao", False)):
             _explicar_reposicao(item)
+            bloco_previsao(dados, item, referencia, True)
             st.write(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]])
             if item["requer_revisao"]:
                 st.warning(str(item["aviso_qualidade"]))

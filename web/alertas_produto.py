@@ -82,12 +82,14 @@ def estado_saldo(estoque: object, data_saldo: date | None, hoje: date) -> tuple[
 
 def gerar_alertas(
     painel: pd.DataFrame, data_saldo: date | None, hoje: date,
-    janela_dias: int = 30, limite: int = 10,
+    janela_dias: int = 30, limite: int = 10, mostrar_quantidade: bool = True,
 ) -> list[AlertaProduto]:
     """Poucos alertas relevantes, do mais urgente ao menos, com evidência numérica.
 
     A cobertura usada na explicação é líquida de reservas, a mesma base do
     indicador ``risco_prazo`` do motor, para texto e indicador concordarem.
+    Sem permissão de reposição (``mostrar_quantidade=False``) nenhuma quantidade
+    sugerida aparece no texto.
     """
     if painel.empty:
         return []
@@ -120,7 +122,7 @@ def gerar_alertas(
         sugerida = int(linha.quantidade_sugerida)
         pendente = int(getattr(linha, "pedidos_pendentes", 0) or 0)
         acao_compra = (f"Avaliar pedido de {sugerida} un. (sugestão do gestor, não é compra automática)."
-                       if sugerida > 0 else "Avaliar a necessidade de compra.")
+                       if sugerida > 0 and mostrar_quantidade else "Avaliar a necessidade de compra.")
         if pendente:
             acao_compra += (f" Há {pendente} un. pendentes: confirme a chegada, pendente ainda não é saldo "
                             "recebido.")

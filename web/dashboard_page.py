@@ -7,6 +7,7 @@ import streamlit as st
 
 from integracoes.gestaoclick import GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
+from web.gestor_ui import secao_atencao_hoje
 from web.real_catalog_stock_page import consultar_catalogo_real
 from web.real_home_status import consultar_status_real
 from web.real_store_selector import escolher_loja_real
@@ -108,7 +109,7 @@ def _historico_real_na_abertura(servico, contexto):
 
 
 def visao_geral(servico, contexto):
-    """Não chama load_inventory, motor, treinamento, histórico bruto nem ERP."""
+    """Ao abrir não chama load_inventory, motor, treinamento, histórico bruto nem ERP; a lista de produtos só sai sob pedido."""
     page_header('Visão Geral', 'O que precisa de atenção, por quê e onde conferir.')
     _historico_real_na_abertura(servico, contexto)
     dados = servico.dashboard()
@@ -120,6 +121,7 @@ def visao_geral(servico, contexto):
             "A visão consolidada de reposição depende da validação do histórico "
             "operacional de vendas, alterações e devoluções. Nenhum indicador foi inventado."
         )
+        secao_atencao_hoje(servico, contexto)
         return
     fonte = meta.get('source', 'Fonte não informada')
     modo = 'Fonte simulada (não utilizar no trabalho)' if resumo.get('mode') == 'demo' else 'Fonte de consolidação informada'
@@ -154,6 +156,7 @@ def visao_geral(servico, contexto):
         for indice, (titulo, valor, nota, tom) in enumerate(cards[inicio:inicio+3]):
             with colunas[indice]:
                 metric_card(titulo, valor, key=f'flatter_overview_kpi_{inicio+indice}', note=nota, tone=tom, width='stretch')
+    secao_atencao_hoje(servico, contexto)
     if reposicao:
         st.caption(f'Ciclos {reposicao["primary"]}/{reposicao["alternative"]} dias · '
                    f'Referência editável de {reposicao["reference_boxes"]} caixas, sem pressupor capacidade do caminhão. '

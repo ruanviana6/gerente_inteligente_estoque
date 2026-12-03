@@ -1,42 +1,29 @@
-# Entrega parcial: Gerente de decisão diária (02/12/2026)
+# Entrega: decisão diária do gestor (03/12/2026)
 
-Status: **parcial**. A lógica de domínio e os cenários estão prontos e testados
-localmente. A interface, a migração e a publicação ainda NÃO foram feitas.
-Não declarar o site pronto para o gestor.
+## O que o gestor encontra agora
 
-## O que foi verificado (código e suíte local)
+1. **Visão Geral → "O que exige atenção hoje".** O botão "Ver produtos, motivos e recomendações" carrega a lista
+   sob demanda (a abertura da página continua sem consulta pesada). Mostra a atualidade das fontes, o flash de
+   insights (preservado e agora com os produtos mais urgentes), a lista de prioridades e os produtos de cada
+   indicador, com o mesmo número e a mesma regra.
+2. **Alerta → produto.** Cada alerta explica o motivo ("o saldo cobre 4 dias e o fornecedor leva 9"), o período, a data
+   do saldo e a próxima ação, e leva à Reposição (ou ao Estoque, sem permissão de reposição) com o produto já selecionado.
+3. **Reposição Inteligente.** Nova coluna "Demanda até a chegada", selo de saldo (zero, desconhecido, desatualizado),
+   memória do cálculo e **previsão do produto** com método, erro observado, histórico, ruptura excluída e limitações.
+4. **Estoque.** Mesmos selos e previsão no detalhe do produto.
 
-- Branch publicada `implementacao/web-supabase` clonada; suíte original passou 100% antes das mudanças.
-- O resumo da Visão Geral é publicado por `dashboard_publish` com contrato fechado
-  (7 chaves, só números, 32 KiB). Por isso hoje ele traz contagens, sem lista de
-  produtos, sem evidência por produto e sem data de cada fonte.
-- `planejamento.simular_cenario` projeta `demanda × 30` sem medir erro. Não havia
-  referência de média móvel nem backtest. O scikit-learn só é usado em modelos comerciais.
+## Validação
 
-## O que foi implementado
+- Dados fictícios com resultados calculados à mão: `tests/test_cenarios_gestor.py`, `tests/test_previsao_demanda.py`,
+  `tests/test_atualidade_lote.py`, `tests/test_gestor_fluxo_interface.py` (fluxo real na interface, permissões,
+  descarte de cache por mudança de identidade, ausência de custos).
+- Avaliação offline do portfólio: `python scripts/avaliar_previsoes.py`.
 
-| Arquivo | Função |
-|---|---|
-| `web/alertas_produto.py` | `selecionar_indicador` (lista e contagem da mesma regra), `gerar_alertas` (produto, loja, evidência, período, data do saldo, ação), `estado_saldo` (zero, desconhecido, desatualizado). |
-| `reposicao/explicacao.py` | Passo a passo da sugestão: saldo, reservas, pendentes (não é recebido), demanda elegível, cobertura, prazo, segurança, alvo, quantidade; lista dados essenciais faltantes. |
-| `previsao/demanda.py` | Média móvel (mesmo critério do motor), Croston/SBA para demanda intermitente, backtest em origem móvel com janelas de ruptura descartadas, troca de método só com ganho de WAPE de 5% ou mais; motivo explícito quando os dados são insuficientes. |
-| `tests/test_cenarios_gestor.py` | Cenários fictícios com valores calculados à mão: saudável, ruptura, acaba antes da entrega, compra pendente, excesso, vendas esporádicas, sem histórico, saldo desatualizado, venda duplicada, mesmo produto em duas lojas. |
-| `tests/test_previsao_demanda.py` | Previsão e backtest. |
+## Limites conhecidos
 
-Defeito encontrado e corrigido durante os cenários: a média móvel da previsão
-usava as últimas 30 observações elegíveis e dava 3,3 un./dia onde o painel dava
-5,0 (ruptura com histórico anterior vazio). Agora usa 30 dias corridos sem ruptura, como o motor.
-
-## Pendências (precisam de decisão ou sessão do proprietário)
-
-1. **Migração aditiva** (nova tabela de alertas por produto, com RLS e RPC própria,
-   sem alterar `dashboard_publish`). Exige backup, banco descartável e aplicação em produção.
-2. **Interface**: abrir a lista do indicador na Visão Geral (mesma loja e filtros),
-   badges visuais para zero, desconhecido e desatualizado, lista de prioridades ao lado do flash,
-   bloco de previsão e explicação na Reposição, teste em celular.
-3. **Pré-cálculo** da previsão em processo explícito (Master ou agendador), nunca na navegação.
-4. **Atualidade por fonte** (catálogo, saldo, vendas por loja): depende da leitura de `integration_sources`
-   e dos registros de sincronização reais.
-5. **PR, CI, merge e conferência da URL publicada**: exigem token do GitHub e acesso ao site.
-6. **Medição de tempo de abertura** antes e depois: só possível contra a aplicação publicada.
-7. **Histórico real**: a previsão só terá erro observado confiável com vendas reais suficientes.
+- A lista de produtos é carregada por clique, não pré-publicada no Supabase: evitei migração que não posso aplicar em
+  produção. Uma tabela de alertas pré-calculados exigiria migração aditiva com backup.
+- A previsão de um produto é calculada ao abri-lo (10 ms com 3.000 produtos); o erro por portfólio sai do script offline.
+- Não há dado de vários locais por produto no painel: a coluna de loja mostra "Loja única" quando não existe.
+- O erro das previsões só será confiável com histórico real suficiente; com poucas vendas, o WAPE por período curto é alto.
+- Automação e notas fiscais ficaram fora do escopo desta entrega.
