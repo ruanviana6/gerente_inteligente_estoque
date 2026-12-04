@@ -9,8 +9,7 @@ from integracoes.gestaoclick import GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import secao_atencao_hoje
 from web.real_catalog_stock_page import consultar_catalogo_real
-from web.real_home_status import consultar_status_real
-from web.real_store_selector import escolher_loja_real
+from web.real_home_status import consultar_fontes_reais, consultar_status_real
 from web.theme import metric_card, page_header, surface
 
 ALERTAS = {
@@ -34,9 +33,20 @@ def _historico_real_na_abertura(servico, contexto):
     """Mostra os últimos dados reais salvos, não chama ERP nem sugere compras."""
     if contexto.profile.role != "Master" or not contexto.can("integrations.manage"):
         return
-    loja_id = escolher_loja_real(servico.auth)
-    if loja_id is None:
+    try:
+        fontes = consultar_fontes_reais(servico.auth)
+    except (AuthenticationError, AuthorizationError):
+        raise
+    except (AppError, GestaoClickError):
+        st.warning("Não foi possível conferir as fontes autorizadas.")
         return
+    for _, loja_id in fontes:
+        _observacao_da_loja(servico, contexto, loja_id)
+
+
+def _observacao_da_loja(servico, contexto, loja_id):
+    """Exibe cada loja autorizada separadamente, inclusive quando só há catálogo."""
+
     try:
         dados = consultar_status_real(servico.auth, loja_id)
     except (AuthenticationError, AuthorizationError):
