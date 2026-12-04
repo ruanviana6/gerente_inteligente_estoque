@@ -15,8 +15,8 @@ from web.commercial_page import comercial
 from web.errors import AppError, AuthenticationError, AuthorizationError, ConfigurationError
 from web.fiscal_page import fiscal
 from web.pages import ADMIN_PERMISSIONS, PAGES, _administracao
-from web.reposicao_operacao import instalar as _instalar_reposicao
 from web.release import RELEASE
+from web.reposicao_operacao import instalar as _instalar_reposicao
 from web.telemetry import measure, performance_scope
 from web.theme import apply_theme, brand_header, page_header, surface
 

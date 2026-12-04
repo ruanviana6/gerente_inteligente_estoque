@@ -1,5 +1,4 @@
 """Quadro de prioridades: mesmas máscaras dos indicadores, sem inventar produtos."""
-from datetime import date
 
 import pandas as pd
 

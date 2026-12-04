@@ -6,11 +6,10 @@ banco ou ERP. A compra continua decisão do gestor; nada é enviado ao GestãoCl
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
 
 import pandas as pd
 
-from web.alertas_produto import estado_saldo, gerar_alertas, selecionar_indicador
+from web.alertas_produto import gerar_alertas, selecionar_indicador
 
 ABAS = (
     ("reposicao", "Precisa repor"),
@@ -48,7 +47,8 @@ def quadro_prioridades_reposicao(
 ) -> None:
     """Mostra, de uma vez, produtos que exigem reposição, anomalias e quantidades sugeridas."""
     import streamlit as st
-    from web.gestor_ui import etiquetas_saldo, abrir_produto
+
+    from web.gestor_ui import abrir_produto, etiquetas_saldo
     from web.theme import status_badge, surface
     if painel is None or painel.empty:
         st.info("Sem base de estoque e vendas para montar o quadro de prioridades.")
@@ -152,6 +152,7 @@ def quadro_prioridades_reposicao(
 def resumo_comercial_didatico(registros: list[dict], dimensao: str, alertas_mapa: dict[str, str]) -> None:
     """Resumo didático no topo da Inteligência Comercial antes da lista detalhada."""
     import streamlit as st
+
     from web.theme import surface
     if not registros:
         return
