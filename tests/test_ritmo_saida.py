@@ -15,7 +15,7 @@ def test_ritmo_sobe_cai_e_estavel():
 
 
 def test_sazonalidade_exige_dois_anos_do_mesmo_mes():
-    ref = date(2026, 12, 1)
+    ref = date(2026, 12, 31)
     curto = pd.DataFrame([
         {"codigo": "A", "data": date(2025, 12, 10), "quantidade": 10},
         {"codigo": "A", "data": date(2026, 12, 1), "quantidade": 4},
@@ -44,3 +44,9 @@ def test_resumo_soma_janelas():
     assert quadro.loc["X", "saida_28d"] == 15
     assert quadro.loc["Y", "saida_7d"] == 0
     assert "03/12/2026" in quadro.loc["X", "periodo_7d"]
+
+
+def test_compara_apenas_dias_decorridos():
+    dados = pd.DataFrame([{"codigo": "X", "data": date(ano, 12, dia), "quantidade": qtd}
+                          for ano, dia, qtd in [(2024, 1, 5), (2024, 24, 90), (2025, 1, 5), (2026, 1, 5)]])
+    assert leitura_sazonal(dados, "X", date(2026, 12, 3))[0].startswith("Próximo")

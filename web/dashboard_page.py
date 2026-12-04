@@ -73,6 +73,11 @@ def _historico_real_na_abertura(servico, contexto):
             "Saldo HISTÓRICO, não atual. Ainda não há observação comercial "
             "reconciliada para esta loja; não é seguro calcular reposição."
         )
+        zerados = [row for row in foto["rows"] if row["Saldo na fotografia (não atual)"] == 0]
+        if zerados and contexto.can("inventory.view"):
+            st.subheader("Produtos com saldo zero na fotografia")
+            st.dataframe(pd.DataFrame(zerados)[["Produto", "Produto (ID)", "Saldo na fotografia (não atual)"]],
+                         hide_index=True, width="stretch")
         faltam = sum(row["Produto"] == "Não informado" for row in foto["rows"])
         if faltam:
             st.info(
@@ -92,6 +97,15 @@ def _historico_real_na_abertura(servico, contexto):
         f"{dados.period_start:%d/%m/%Y} a {dados.period_end:%d/%m/%Y} · "
         f"Observação gravada {observado} · Estoque fotografado {estoque}."
     )
+    if contexto.can("inventory.view"):
+        priorizadas = sorted(dados.rows, key=lambda r: (r.stock_snapshot is None,
+                             r.stock_snapshot != 0, -r.observed_un, r.product_id))
+        st.subheader("Produtos para conferir agora")
+        st.dataframe([{"Produto": r.product_name or r.product_id, "Saída observada (UN)": float(r.observed_un),
+                       "Saldo na fotografia": float(r.stock_snapshot) if r.stock_snapshot is not None else None,
+                       "Ação": ("Conferir saldo e prazo de reposição" if r.stock_snapshot == 0
+                                else "Verificar saldo" if r.stock_snapshot is None else "Acompanhar saídas")}
+                      for r in priorizadas[:20]], hide_index=True, width="stretch")
     zerados = sum(row.stock_snapshot == 0 for row in dados.rows)
     baixos = sum(
         row.stock_snapshot is not None and 0 < row.stock_snapshot <= 10

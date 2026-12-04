@@ -46,7 +46,7 @@ def leitura_sazonal(vendas: pd.DataFrame, codigo: str, referencia: date) -> tupl
     if parte.empty:
         return "Histórico insuficiente", "Nenhuma saída registrada deste produto."
     datas = pd.to_datetime(parte["data"])
-    parte = parte.assign(_ano=datas.dt.year, _mes=datas.dt.month)
+    parte = parte.assign(_ano=datas.dt.year, _mes=datas.dt.month).loc[datas.dt.day <= referencia.day]
     mesmo = parte.loc[parte["_mes"].eq(referencia.month) & parte["_ano"].lt(referencia.year)]
     anos = sorted(mesmo["_ano"].unique().tolist())
     if len(anos) < 2:

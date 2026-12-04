@@ -169,9 +169,9 @@ def resumo_comercial_didatico(registros: list[dict], dimensao: str, alertas_mapa
         with coluna:
             st.metric(alertas_mapa.get(codigo, codigo), total)
     st.markdown("**Principais pistas desta página**")
-    for item in registros[:5]:
+    for indice, item in enumerate(registros[:5]):
         titulo = alertas_mapa.get(item.get("alert_code"), "Variação observada")
-        with surface(f"comercial_resumo_{item.get('alert_code')}_{item.get('period_end')}"):
+        with surface(f"comercial_resumo_{dimensao}_{indice}"):
             st.write(f"**{titulo}**")
             if dimensao == "customer":
                 st.write("Referência:", item.get("customer_ref", "Não informada"))
