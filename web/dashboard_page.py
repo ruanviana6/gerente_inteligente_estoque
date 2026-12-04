@@ -9,8 +9,7 @@ from integracoes.gestaoclick import GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import secao_atencao_hoje
 from web.real_catalog_stock_page import consultar_catalogo_real
-from web.real_home_status import consultar_status_real
-from web.real_store_selector import escolher_loja_real
+from web.real_home_status import consultar_fontes_reais, consultar_status_real
 from web.theme import metric_card, page_header, surface
 
 ALERTAS = {
@@ -34,9 +33,20 @@ def _historico_real_na_abertura(servico, contexto):
     """Mostra os últimos dados reais salvos, não chama ERP nem sugere compras."""
     if contexto.profile.role != "Master" or not contexto.can("integrations.manage"):
         return
-    loja_id = escolher_loja_real(servico.auth)
-    if loja_id is None:
+    try:
+        fontes = consultar_fontes_reais(servico.auth)
+    except (AuthenticationError, AuthorizationError):
+        raise
+    except (AppError, GestaoClickError):
+        st.warning("Não foi possível conferir as fontes autorizadas.")
         return
+    for _, loja_id in fontes:
+        _observacao_da_loja(servico, contexto, loja_id)
+
+
+def _observacao_da_loja(servico, contexto, loja_id):
+    """Exibe cada loja autorizada separadamente, inclusive quando só há catálogo."""
+
     try:
         dados = consultar_status_real(servico.auth, loja_id)
     except (AuthenticationError, AuthorizationError):
@@ -73,6 +83,11 @@ def _historico_real_na_abertura(servico, contexto):
             "Saldo HISTÓRICO, não atual. Ainda não há observação comercial "
             "reconciliada para esta loja; não é seguro calcular reposição."
         )
+        zerados = [row for row in foto["rows"] if row["Saldo na fotografia (não atual)"] == 0]
+        if zerados and contexto.can("inventory.view"):
+            st.subheader("Produtos com saldo zero na fotografia")
+            st.dataframe(pd.DataFrame(zerados)[["Produto", "Produto (ID)", "Saldo na fotografia (não atual)"]],
+                         hide_index=True, width="stretch")
         faltam = sum(row["Produto"] == "Não informado" for row in foto["rows"])
         if faltam:
             st.info(
@@ -92,6 +107,15 @@ def _historico_real_na_abertura(servico, contexto):
         f"{dados.period_start:%d/%m/%Y} a {dados.period_end:%d/%m/%Y} · "
         f"Observação gravada {observado} · Estoque fotografado {estoque}."
     )
+    if contexto.can("inventory.view"):
+        priorizadas = sorted(dados.rows, key=lambda r: (r.stock_snapshot is None,
+                             r.stock_snapshot != 0, -r.observed_un, r.product_id))
+        st.subheader("Produtos para conferir agora")
+        st.dataframe([{"Produto": r.product_name or r.product_id, "Saída observada (UN)": float(r.observed_un),
+                       "Saldo na fotografia": float(r.stock_snapshot) if r.stock_snapshot is not None else None,
+                       "Ação": ("Conferir saldo e prazo de reposição" if r.stock_snapshot == 0
+                                else "Verificar saldo" if r.stock_snapshot is None else "Acompanhar saídas")}
+                      for r in priorizadas[:20]], hide_index=True, width="stretch")
     zerados = sum(row.stock_snapshot == 0 for row in dados.rows)
     baixos = sum(
         row.stock_snapshot is not None and 0 < row.stock_snapshot <= 10

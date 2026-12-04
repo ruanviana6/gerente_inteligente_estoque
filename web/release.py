@@ -1,3 +1,3 @@
 """Identificador público da versão, sem dados ou configurações da aplicação."""
 
-RELEASE = "flatter-preparo-nota-20261126.3"
+RELEASE = "flatter-painel-verde-20261203.1"

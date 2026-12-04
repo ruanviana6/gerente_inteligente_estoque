@@ -16,8 +16,11 @@ from web.errors import AppError, AuthenticationError, AuthorizationError, Config
 from web.fiscal_page import fiscal
 from web.pages import ADMIN_PERMISSIONS, PAGES, _administracao
 from web.release import RELEASE
+from web.reposicao_operacao import instalar as _instalar_reposicao
 from web.telemetry import measure, performance_scope
 from web.theme import apply_theme, brand_header, page_header, surface
+
+_instalar_reposicao()
 
 
 def _perfil(contexto: Any, campo: str) -> Any:
@@ -71,8 +74,6 @@ def _vigiar_autorizacao(servico: Any, assinatura: tuple, execucao: int) -> None:
         st.session_state["_auth_notice"] = "Sua sessão não está autorizada. Entre novamente ou procure o Master."
         st.rerun(scope="app")
     except AppError:
-        # Uma falha de confirmação provoca rerun completo: conteúdo antigo é
-        # removido e a entrada só volta a desenhar dados após confirmar o acesso.
         st.rerun(scope="app")
     if _assinatura(contexto) != assinatura:
         _limpar_apresentacao(servico)
@@ -261,7 +262,6 @@ def _area_autenticada(servico: Any) -> None:
         with measure("render"):
             permitidas[pagina](servico, contexto)
     except (AuthenticationError, AuthorizationError):
-        # Remove inclusive conteúdo desenhado antes de uma revogação concorrente.
         _encerrar_sessao(servico)
         st.session_state["_auth_notice"] = "Acesso negado. Sua sessão ou suas permissões mudaram. Entre novamente."
         st.rerun()

@@ -23,7 +23,7 @@ jobs:
       - name: Verificar versão, login e negação no endereço real
         run: >-
           python scripts/verificar_publicacao.py
-          --expected-version flatter-preparo-nota-20261126.3
+          --expected-version flatter-painel-verde-20261203.1
           --output evidencias/publicado
       - name: Guardar somente evidências anônimas
         if: always()
