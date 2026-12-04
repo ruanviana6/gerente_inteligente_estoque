@@ -146,7 +146,7 @@ def comercial(servico, contexto) -> None:
     if not registros:
         st.info("Nenhum insight pré-calculado está disponível para esta fonte e visão.")
     else:
-        resumo_comercial_didatico(registros, dimensao, ALERTAS)
+        resumo_comercial_didatico(registros, ALERTAS)
         st.subheader("Atenções prioritárias (detalhe)")
         for item in registros:
             st.markdown("**" + ALERTAS.get(item["alert_code"], "Variação observada") + "**")
