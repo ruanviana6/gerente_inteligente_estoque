@@ -61,7 +61,7 @@ def _planejamento(servico: Any, contexto: Any) -> None:
         st.warning("A data do estoque não está disponível. Atualize os dados antes de simular.")
         return
     quadro_prioridades_reposicao(
-        dados["panel"], referencia, hoje_local().date(), mostrar_quantidade=True,
+        vista, referencia, hoje_local().date(), mostrar_quantidade=True,
     )
     vendas = dados.get("sales")
     ritmo = resumir_ritmo(
