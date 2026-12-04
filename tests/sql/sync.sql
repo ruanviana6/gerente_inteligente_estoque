@@ -80,6 +80,8 @@ select sync_test.check(
  'status em separação preservado no histórico canônico');
 select sync_test.check(public.expedicao_listar(false)->0->>'pedido'='0001','entrada em separação');
 select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L,null,%L)',:'source','loja2','0001','despachar','Entrega','Justificado'),'P0001','despacho depende de separação');
+select public.expedicao_justificar(:'source','loja2','0001','Aguardando retirada');
+select sync_test.check(public.expedicao_fila(0,true)->0->>'observacao'='Aguardando retirada','justificativa antes da separação');
 select public.expedicao_registrar(:'source','loja2','0001','separar');
 select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L,null,%L)',:'source','loja2','0001','despachar','Retirada','Revisado'),'P0001','retirada exige identificação');
 select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L)',:'source','loja2','0001','despachar','Correios'),'P0001','atraso exige justificativa');
