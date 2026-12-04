@@ -139,6 +139,11 @@ def visao_geral(servico, contexto):
     dados = servico.dashboard()
     meta = dados.get('metadata') or {}
     resumo = dados.get('summary')
+    if contexto.profile.role == 'Master' and (resumo or meta.get('snapshot_date')):
+        if st.button('Atualizar indicadores', help='Processo explícito: recalcula estoque e ciclos e publica somente um resumo compacto.'):
+            with st.spinner('Preparando o resumo autorizado…'):
+                servico.refresh_dashboard()
+            st.rerun()
     if not resumo:
         st.info(
             "Quando existirem fotografias reais autorizadas, elas aparecem acima. "
@@ -168,11 +173,6 @@ def visao_geral(servico, contexto):
                f'Resumo calculado: {dados.get("calculated_at") or "pendente"}')
     if dados.get('stale') and resumo:
         st.warning('Este resumo pertence à atualização anterior. Dados, parâmetros ou embalagens mudaram; confira a data antes de decidir.')
-    if contexto.profile.role == 'Master':
-        if st.button('Atualizar indicadores', help='Processo explícito: recalcula estoque e ciclos e publica somente um resumo compacto.'):
-            with st.spinner('Preparando o resumo autorizado…'):
-                servico.refresh_dashboard()
-            st.rerun()
     estoque = resumo['inventory']
     reposicao = resumo.get('replenishment') or {}
     vendas = resumo.get('sales') or {}

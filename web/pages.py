@@ -20,7 +20,7 @@ from reposicao.apresentacao import projetar_painel
 from reposicao.embalagens import ler_embalagens
 from web.alertas_produto import estado_saldo
 from web.downloads import csv_export
-from web.errors import AuthorizationError
+from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import bloco_previsao, etiquetas_saldo, render_atualidade
 from web.insights import gerar_insights
 from web.real_batch_replenishment_page import quadro_reposicao_real_controls
@@ -583,6 +583,15 @@ def _importacao(servico: Any, contexto: Any) -> None:
             with st.spinner("Validando os arquivos e gravando o lote no Supabase…"):
                 servico.import_csv(produtos.getvalue(), vendas.getvalue(), foto, inicio, fim)
             st.success("Importação concluída no Supabase. O histórico foi preservado.")
+            if _perfil(contexto, "role") == "Master" and contexto.can("dashboard.view") and contexto.can("replenishment.view"):
+                try:
+                    with st.spinner("Preparando prioridades para a Visão Geral…"):
+                        servico.refresh_dashboard()
+                except (AuthorizationError, AuthenticationError):
+                    raise
+                except (AppError, ValueError):
+                    st.warning("O lote foi salvo. Abra a Visão Geral e use Atualizar indicadores para concluir o cálculo.")
+
     if contexto.can("inventory.view") and st.button("Consultar histórico de importações"):
         dados = servico.load_inventory("inventory.view")
         _validar_contexto(contexto, dados.get("_access_context"))
