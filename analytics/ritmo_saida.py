@@ -87,14 +87,19 @@ def resumir_ritmo(vendas: pd.DataFrame, codigos: list[str], referencia: date) ->
     ant28_fim = ini28 - timedelta(days=1)
     ant28_ini = ant28_fim - timedelta(days=27)
     base = vendas if isinstance(vendas, pd.DataFrame) else pd.DataFrame(columns=["codigo", "data", "quantidade"])
+    base = base.loc[pd.to_datetime(base["data"]).dt.date <= referencia]
+    por_produto = dict(tuple(base.groupby(base["codigo"].astype(str), sort=False)))
+    vazio = base.iloc[:0]
     for codigo in codigos:
-        s7 = float(_serie(base, codigo, ini7, fim).sum())
-        p7 = float(_serie(base, codigo, ant7_ini, ant7_fim).sum())
-        s28 = float(_serie(base, codigo, ini28, fim).sum())
-        p28 = float(_serie(base, codigo, ant28_ini, ant28_fim).sum())
-        sazonal, detalhe = leitura_sazonal(base, codigo, referencia)
+        produto = por_produto.get(str(codigo), vazio)
+        s7 = float(_serie(produto, codigo, ini7, fim).sum())
+        p7 = float(_serie(produto, codigo, ant7_ini, ant7_fim).sum())
+        s28 = float(_serie(produto, codigo, ini28, fim).sum())
+        p28 = float(_serie(produto, codigo, ant28_ini, ant28_fim).sum())
+        sazonal, detalhe = leitura_sazonal(produto, codigo, referencia)
         linhas.append({
             "codigo": str(codigo),
+            "saida_historico": float(produto["quantidade"].sum()),
             "saida_7d": s7,
             "saida_7d_anterior": p7,
             "saida_28d": s28,

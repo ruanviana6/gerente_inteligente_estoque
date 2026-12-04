@@ -24,6 +24,7 @@ def instalar() -> None:
     import web.pages as pages
 
     pages.ROTULOS.update({
+        "saida_historico": "Saídas em todo o período disponível",
         "saida_7d": "Saídas em 7 dias",
         "ritmo_7d": "Ritmo 7 dias",
         "saida_28d": "Saídas em 28 dias",
@@ -88,7 +89,7 @@ def _planejamento(servico: Any, contexto: Any) -> None:
     else:
         pages._tabela(
             amostra,
-            ["codigo", "saida_7d", "ritmo_7d", "saida_28d", "ritmo_28d", "sazonalidade", "periodo_28d"],
+            ["codigo", "saida_historico", "saida_7d", "ritmo_7d", "saida_28d", "ritmo_28d", "sazonalidade", "periodo_28d"],
             key="ritmo_saidas",
         )
     st.divider()
