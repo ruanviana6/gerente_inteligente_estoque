@@ -114,7 +114,7 @@ def test_ativacao_incompleta_orienta_conferir_conta_sem_gravar(automacao_fictici
     checkbox(state.app, APPROVAL).check()
     botao(state.app, "Ativar atualização automática").click().run()
     assert not state.app.exception
-    assert any("Primeiro confira as lojas e situações" in item.value for item in state.app.warning)
+    assert any("GESTAOCLICK_SOURCE_ID" in item.value for item in state.app.warning)
     assert not state.auth.calls and not state.app.success
     assert "Configure os UUIDs válidos" not in rendered(state.app)
 
@@ -244,3 +244,15 @@ def test_recusa_do_banco_nao_vaza_excecao_interna(automacao_ficticia):
     assert not state.app.success
     state.app.run()
     assert len(state.auth.calls) == 1
+
+def test_usa_apenas_fonte_unica_da_organizacao(automacao_ficticia, monkeypatch):
+    state = automacao_ficticia
+    source = state.values.pop("GESTAOCLICK_SOURCE_ID")
+    store = state.values.pop("GESTAOCLICK_STORE_ID")
+    state.auth.context = AccessContext(state.auth.context.profile, state.auth.context.permissions | {"trends.view"})
+    monkeypatch.setattr("web.integration_automation_page.consultar_fontes_reais", lambda _: [(source, store)])
+    checkbox(state.app, APPROVAL).check()
+    botao(state.app, "Ativar atualização automática").click().run()
+    assert not state.app.exception and state.app.success
+    assert state.auth.calls[-1][1]["p_source_id"] == source
+    assert state.auth.calls[-1][1]["p_store_id"] == store
