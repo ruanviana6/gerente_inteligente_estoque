@@ -11,6 +11,7 @@ from integracoes.configuration import contract_fingerprint, missing_configuratio
 from integracoes.gestaoclick import GestaoClickError
 from sincronizacao.periodos import validar_periodo
 from web.errors import AppError, AuthenticationError, AuthorizationError
+from web.real_home_status import consultar_fontes_reais
 from web.sales_service import access_stamp
 
 
@@ -24,6 +25,19 @@ def _protected_settings(auth, loader):
     current = auth.require("integrations.manage")
     if stamp != access_stamp(current, auth.generation):
         raise AuthorizationError("A autorização mudou durante a configuração.")
+    source_key, store_key = "GESTAOCLICK_SOURCE_ID", "GESTAOCLICK_STORE_ID"
+    if (values.get("GESTAOCLICK_ORGANIZATION_ID") == current.profile.organization_id
+            and current.can("trends.view") and (not values.get(source_key) or not values.get(store_key))):
+        sources = [(source, store) for source, store in consultar_fontes_reais(auth)
+                   if (not values.get(source_key) or values[source_key] == source)
+                   and (not values.get(store_key) or values[store_key] == store)]
+        if len(sources) == 1:
+            source, store = sources[0]
+            values = {**values, source_key: source, store_key: store}
+            st.caption(f"Fonte ativa da loja {store} identificada no Gerente. "
+                       f"Configuração do executor: {source_key} = {source}, {store_key} = {store}.")
+        if stamp != access_stamp(auth.require("integrations.manage"), auth.generation):
+            raise AuthorizationError("A autorização mudou durante a identificação da fonte.")
     return values, current, stamp
 
 
@@ -110,10 +124,9 @@ def automation_controls(servico, loader):
                     raise ValueError("Escolha as datas inicial e final do histórico.")
                 first, last = validar_periodo(*dates)
                 values, context, stamp = _protected_settings(auth, loader)
-                if missing_configuration(values):
-                    raise ValueError("A atualização automática ainda não pode ser ativada. Primeiro confira "
-                                     "as lojas e situações, registre a fonte e conclua a configuração de vendas. "
-                                     "As chaves existentes podem ser usadas na conferência da conta.")
+                missing = missing_configuration(values)
+                if missing:
+                    raise ValueError("Para ativar a atualização, complete nos Secrets: " + ", ".join(missing) + ".")
                 _, source, store = validated_scope(values, context.profile.organization_id)
                 fingerprint = contract_fingerprint(values)
                 result = _rpc(auth, stamp, "sync_automation_configure", {

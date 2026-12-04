@@ -20,6 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         raw = os.environ.get("SYNC_JOB_CONFIG_JSON", "")
+        if not raw.strip():
+            print(json.dumps({"status": "invalid_configuration", "error_code": "SYNC_JOB_CONFIG_MISSING"}))
+            return 2
         values = parse_json_seguro(raw)
         configuration = validar_configuracao(values)
         if not args.run:
