@@ -82,7 +82,7 @@ def comercial(servico, contexto) -> None:
     visoes = []
     if contexto.can("commercial.view"):
         visoes.extend(["Clientes", "Cidades", "Produtos Juntos"])
-    if contexto.can("trends.view"):
+    if not visoes and contexto.can("trends.view"):
         visoes.append("Vendas")
     if not visoes:
         st.info("Sua conta não possui acesso à inteligência comercial.")
@@ -98,7 +98,6 @@ def comercial(servico, contexto) -> None:
     _mesmo_acesso(contexto, servico.context())
     if not fontes:
         st.info("Nenhuma fonte comercial autorizada está disponível. Clientes e cidades dependem da validação da API.")
-        _armazenamento(servico, contexto)
         return
     opcoes = {f["id"]: f for f in fontes}
     source = st.selectbox("Fonte autorizada", list(opcoes), format_func=lambda uid: opcoes[uid]["name"])
@@ -108,6 +107,32 @@ def comercial(servico, contexto) -> None:
         return
     store = st.selectbox("Loja", lojas)
     dimensao = {"Clientes": "customer", "Cidades": "city", "Produtos Juntos": "pair"}[visao]
+    if (dimensao == "customer" and _perfil(contexto, "role") == "Master" and contexto.can("finance.view")
+            and contexto.can("integrations.manage") and str(opcoes[source]["name"]).casefold().startswith("gestãoclick:")):
+        from datetime import timedelta
+
+        from dados import hoje_local
+        from integracoes.account_setup import consultar_conta
+        from integracoes.gestaoclick import GestaoClickError
+        from integracoes.sales_audit import consultar_vendas_integrais
+        from web.integration_page import _secrets
+
+        with st.expander("Clientes com maior ticket médio"):
+            fim = hoje_local().date()
+            inicio = fim - timedelta(days=6)
+            st.caption(f"Vendas concretizadas de {inicio:%d/%m/%Y} a {fim:%d/%m/%Y}. Total dos pedidos dividido pela quantidade de pedidos.")
+            if st.button("Consultar ticket médio da loja (leitura do ERP)"):
+                try:
+                    conta = consultar_conta(servico.auth, _secrets, autorizado=True)
+                    resultado = consultar_vendas_integrais(servico.auth, _secrets, conta, store, inicio, fim,
+                                                           autorizado=True, incluir_ticket=True)
+                    _mesmo_acesso(contexto, servico.context())
+                    if resultado.tickets:
+                        st.dataframe(resultado.tickets, hide_index=True)
+                    else:
+                        st.info("Nenhuma venda concretizada no período consultado.")
+                except GestaoClickError as erro:
+                    st.warning(str(erro))
     referencia_cliente = None
     if dimensao == "customer":
         referencia_cliente = st.text_input("Referência do cliente (opcional)", max_chars=64).strip() or None
@@ -144,8 +169,9 @@ def comercial(servico, contexto) -> None:
                 st.caption(f"Pedidos: {item['current_orders']} no período e {item['previous_orders']} no anterior. "
                            "A diferença deve ser investigada antes de decidir.")
                 if dimensao == "customer":
+                    if item.get("alert_code") == "cadencia_atrasada":
+                        st.info("Oportunidade de contato: confira com o cliente se precisa repor. O saldo do cliente é desconhecido.")
                     st.caption(f"Intervalo mediano: {item.get('median_gap_days')} dias; "
                                f"dias desde a última compra: {item.get('recency_days')}; "
                                f"similaridade do mix: {item.get('mix_similarity')}.")
         st.caption("Os indicadores descrevem mudanças observadas; não provam causalidade nem abandono.")
-    _armazenamento(servico, contexto)

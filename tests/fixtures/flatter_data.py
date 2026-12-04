@@ -148,7 +148,7 @@ class Scenario:
         elif chave == "rpc_integration_sources":
             # Fixture 100% DEMO: sem fonte real, o painel não deve misturar dados.
             resultado = []
-        elif chave == "rpc_dashboard_payload":
+        elif chave == "rpc_dashboard_operacional":
             if 'dashboard.view' not in self.permissions:
                 status, resultado = 403, {}
             else:
@@ -164,7 +164,7 @@ class Scenario:
                              'calculated_at': '2026-11-11T13:00:00Z', 'stale': False}
         elif chave == "rpc_dashboard_source":
             resultado = {'batch_id': self._payloads['2026-09-01']['metadata']['batch_id'], 'revision': 'demo'}
-        elif chave == "rpc_dashboard_publish":
+        elif chave == "rpc_dashboard_publicar_prioridades":
             self.dashboard_summary = copy.deepcopy(parametros['p_summary'])
             resultado = {'published': True}
         elif chave == "rpc_load_inventory":

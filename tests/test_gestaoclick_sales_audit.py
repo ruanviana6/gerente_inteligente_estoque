@@ -257,3 +257,22 @@ def test_exportacao_rejeita_dados_inconsistentes():
     )
     with pytest.raises(ContratoInvalido):
         csv_demanda_observada(replace(resultado, agrupamento=(("=CMD()", Decimal("1")),)))
+
+
+def test_ticket_usa_total_por_pedido_e_nao_mistura_lojas():
+    from decimal import Decimal
+
+    import pytest
+
+    from integracoes.gestaoclick import ContratoInvalido
+    from integracoes.sales_audit import _acumular_ticket
+
+    totais = {}
+    loja = {"id": "1", "nome": "Loja fictícia"}
+    venda = {"loja_id": "1", "cliente_id": "5", "valor_total": "12.50"}
+    for valor in ("12.50", "37.50"):
+        _acumular_ticket(totais, venda | {"valor_total": valor}, loja, [], "Concretizada")
+    _acumular_ticket(totais, venda, loja, [], "Cancelada")
+    assert totais["5"][:2] == (Decimal("50.00"), 2)
+    with pytest.raises(ContratoInvalido):
+        _acumular_ticket(totais, venda | {"loja_id": "2"}, loja, [], "Concretizada")

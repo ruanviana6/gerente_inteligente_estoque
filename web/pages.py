@@ -32,6 +32,7 @@ from web.reports import filtrar_relatorio
 from web.theme import metric_card, page_header, status_badge, surface
 
 PERMISSOES = {
+    "shipping.manage": "Separar e despachar pedidos",
     "dashboard.view": "Visão Geral e insights",
     "fiscal.view": "Visualizar solicitações fiscais",
     "fiscal.create_request": "Criar solicitações fiscais DEMO",
@@ -258,7 +259,7 @@ def _filtros(painel: pd.DataFrame, prefixo: str) -> tuple[pd.DataFrame, dict]:
 
 def _estoque(servico: Any, contexto: Any) -> None:
     """Apresenta catálogo paginado e calcula séries somente quando solicitadas."""
-    page_header("Estoque e histórico", "Conferência das fotografias reais e dados consolidados.")
+    page_header("Estoque e histórico", "Saldo por produto, data da fotografia e riscos de falta.")
     real_catalog_controls(servico, contexto)
     dados = _carregar(servico, "inventory.view", contexto)
     if dados is None:
@@ -794,9 +795,13 @@ def _administracao(servico: Any, contexto: Any) -> None:
     page_header("Administração", "Configurações e operações disponíveis para suas permissões.",
                 key="flatter_page_header_admin")
     master = _perfil(contexto, "role") == "Master"
+    from web.commercial_page import _armazenamento
+
     opcoes = {}
     if master:
         opcoes["Usuários e permissões"] = _usuarios_e_permissoes
+    if master and contexto.can("commercial.view"):
+        opcoes["Armazenamento e modelos"] = _armazenamento
     if master and contexto.can("reports.manage"):
         opcoes["Relatórios por e-mail"] = None
     if contexto.can("parameters.edit"):

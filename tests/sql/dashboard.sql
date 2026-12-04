@@ -42,7 +42,10 @@ select dashboard_test.check(public.dashboard_payload()->'summary'->'finance'->>'
 select dashboard_test.denied(format('select public.dashboard_publish(%L,%L,%L)',:'batch','revisao-antiga',dashboard_test.summary()),'40001','resumo de revisão antiga recusado');
 select dashboard_test.denied(format('select public.dashboard_publish(%L,%L,%L)',:'batch',:'revision',dashboard_test.summary()||'{"cliente":"PII indevida"}'::jsonb),'22023','campo identificável recusado');
 select dashboard_test.denied(format('select public.dashboard_publish(%L,%L,%L)',:'batch',:'revision',jsonb_set(dashboard_test.summary(),'{inventory}','{}')),'22023','campos obrigatórios ausentes recusados');
+select public.dashboard_publicar_prioridades(:'batch',:'revision',dashboard_test.summary()||'{"mode":"unclassified"}','[{"codigo":"001","produto":"Teste","quantidade":7}]');
+select dashboard_test.check(public.dashboard_operacional()->'produtos_repor'->0->>'quantidade'='7','prioridade publicada para usuário autorizado');
 select dashboard_test.login(2);
+select dashboard_test.check(not(public.dashboard_operacional()?'produtos_repor'),'quantidades protegidas por permissão');
 select dashboard_test.check(not (public.dashboard_payload()->'summary' ?| array['finance','sales','replenishment']),'financeiro e módulos não concedidos filtrados no banco');
 select dashboard_test.check(public.dashboard_payload()->'summary'->'priorities'='[]','prioridade de reposição não concedida removida');
 select dashboard_test.denied('select public.dashboard_source()','42501','fonte de recálculo exclusiva Master');

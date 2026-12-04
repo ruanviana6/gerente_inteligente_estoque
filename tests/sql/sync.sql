@@ -37,6 +37,7 @@ select sync_test.check(
 select sync_test.check(
  position('private.sync_commit_core' in pg_get_functiondef('private.sync_commit(uuid,uuid,boolean)'::regprocedure))>0,
  'commit preserva wrapper autorizado do sincronizador');
+select sync_test.check(private.expedicao_limite(private.expedicao_limite('2026-12-03'))='2026-12-07','quinta vence no segundo dia útil, segunda');
 set local role authenticated;
 select sync_test.login(1);
 select (public.integration_register_source('teste1','Fonte fictícia',array['loja1','loja2'])->>'id') source \gset
@@ -77,6 +78,18 @@ select sync_test.check(
 select sync_test.check(
  public.sales_payload(:'source','loja2','2020-01-01','2020-01-31')->'rows'->0->>'status'='separating',
  'status em separação preservado no histórico canônico');
+select sync_test.check(public.expedicao_listar(false)->0->>'pedido'='0001','entrada em separação');
+select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L,null,%L)',:'source','loja2','0001','despachar','Entrega','Justificado'),'P0001','despacho depende de separação');
+select public.expedicao_registrar(:'source','loja2','0001','separar');
+select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L,null,%L)',:'source','loja2','0001','despachar','Retirada','Revisado'),'P0001','retirada exige identificação');
+select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L)',:'source','loja2','0001','despachar','Correios'),'P0001','atraso exige justificativa');
+select public.expedicao_registrar(:'source','loja2','0001','despachar','Retirada','Retirante fictício','Transporte reagendado');
+select sync_test.check(public.expedicao_listar(false)='[]' and public.expedicao_listar(true)->0->>'responsavel'='Master1','despacho autoritativo e histórico');
+select sync_test.login(2);
+select sync_test.check(public.expedicao_listar(true)='[]','histórico isolado por organização');
+select sync_test.login(3);
+select sync_test.denied('select public.expedicao_listar(false)','42501','permissão de expedição obrigatória');
+select sync_test.login(1);
 rollback to savepoint teste_demanda_separacao;
 select sync_test.denied($q$select * from public.sales_line_versions$q$,'42501','nenhuma leitura bruta das versões');
 select sync_test.denied($q$update public.sales_lines_current set store_id='outra'$q$,'42501','DML direto bloqueado');

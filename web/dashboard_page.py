@@ -147,6 +147,19 @@ def visao_geral(servico, contexto):
         )
         secao_atencao_hoje(servico, contexto)
         return
+    itens = dados.get("produtos_repor")
+    if itens and contexto.can("replenishment.view"):
+        from dados import hoje_local
+        from web.alertas_produto import IDADE_MAXIMA_SALDO_DIAS
+
+        idade = (hoje_local().date() - pd.Timestamp(meta["snapshot_date"]).date()).days
+        if 0 <= idade <= IDADE_MAXIMA_SALDO_DIAS:
+            st.subheader("Reposições prioritárias")
+            st.dataframe([{"Produto": item["produto"], "SKU": item["codigo"],
+                           "Reposição sugerida (un.)": item["quantidade"]} for item in itens],
+                         hide_index=True, width="stretch")
+        else:
+            st.warning("Atualize a fotografia de saldo para conferir as quantidades sugeridas de reposição.")
     fonte = meta.get('source', 'Fonte não informada')
     modo = 'Fonte simulada (não utilizar no trabalho)' if resumo.get('mode') == 'demo' else 'Fonte de consolidação informada'
     st.caption(f'Fonte: {fonte} · {modo}')

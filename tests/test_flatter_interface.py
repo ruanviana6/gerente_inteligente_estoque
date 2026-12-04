@@ -35,11 +35,11 @@ def test_visao_geral_le_somente_resumo_precalculado(monkeypatch):
     """Visitar e atualizar a página não lê estoque bruto nem recalcula indicadores."""
     app, scenario = abrir_cenario(monkeypatch)
     assert scenario.calls["rpc_load_inventory"] == 0
-    assert scenario.calls["rpc_dashboard_payload"] == 1
+    assert scenario.calls["rpc_dashboard_operacional"] == 1
     scenario.reset_counts()
     app.run()
     assert scenario.calls["rpc_load_inventory"] == 0
-    assert scenario.calls["rpc_dashboard_payload"] == 1
+    assert scenario.calls["rpc_dashboard_operacional"] == 1
     assert len(app.metric) == 6
 
 
