@@ -20,7 +20,7 @@ from reposicao.apresentacao import projetar_painel
 from reposicao.embalagens import ler_embalagens
 from web.alertas_produto import estado_saldo
 from web.downloads import csv_export
-from web.errors import AuthorizationError
+from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import bloco_previsao, etiquetas_saldo, render_atualidade
 from web.insights import gerar_insights
 from web.real_batch_replenishment_page import quadro_reposicao_real_controls
@@ -32,6 +32,7 @@ from web.reports import filtrar_relatorio
 from web.theme import metric_card, page_header, status_badge, surface
 
 PERMISSOES = {
+    "shipping.manage": "Separar e despachar pedidos",
     "dashboard.view": "Visão Geral e insights",
     "fiscal.view": "Visualizar solicitações fiscais",
     "fiscal.create_request": "Criar solicitações fiscais DEMO",
@@ -258,7 +259,7 @@ def _filtros(painel: pd.DataFrame, prefixo: str) -> tuple[pd.DataFrame, dict]:
 
 def _estoque(servico: Any, contexto: Any) -> None:
     """Apresenta catálogo paginado e calcula séries somente quando solicitadas."""
-    page_header("Estoque e histórico", "Conferência das fotografias reais e dados consolidados.")
+    page_header("Estoque e histórico", "Saldo por produto, data da fotografia e riscos de falta.")
     real_catalog_controls(servico, contexto)
     dados = _carregar(servico, "inventory.view", contexto)
     if dados is None:
@@ -582,6 +583,15 @@ def _importacao(servico: Any, contexto: Any) -> None:
             with st.spinner("Validando os arquivos e gravando o lote no Supabase…"):
                 servico.import_csv(produtos.getvalue(), vendas.getvalue(), foto, inicio, fim)
             st.success("Importação concluída no Supabase. O histórico foi preservado.")
+            if _perfil(contexto, "role") == "Master" and contexto.can("dashboard.view") and contexto.can("replenishment.view"):
+                try:
+                    with st.spinner("Preparando prioridades para a Visão Geral…"):
+                        servico.refresh_dashboard()
+                except (AuthorizationError, AuthenticationError):
+                    raise
+                except (AppError, ValueError):
+                    st.warning("O lote foi salvo. Abra a Visão Geral e use Atualizar indicadores para concluir o cálculo.")
+
     if contexto.can("inventory.view") and st.button("Consultar histórico de importações"):
         dados = servico.load_inventory("inventory.view")
         _validar_contexto(contexto, dados.get("_access_context"))
@@ -794,9 +804,13 @@ def _administracao(servico: Any, contexto: Any) -> None:
     page_header("Administração", "Configurações e operações disponíveis para suas permissões.",
                 key="flatter_page_header_admin")
     master = _perfil(contexto, "role") == "Master"
+    from web.commercial_page import _armazenamento
+
     opcoes = {}
     if master:
         opcoes["Usuários e permissões"] = _usuarios_e_permissoes
+    if master and contexto.can("commercial.view"):
+        opcoes["Armazenamento e modelos"] = _armazenamento
     if master and contexto.can("reports.manage"):
         opcoes["Relatórios por e-mail"] = None
     if contexto.can("parameters.edit"):

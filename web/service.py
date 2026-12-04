@@ -127,7 +127,7 @@ class Service:
     @_operation
     def dashboard(self):
         """Consulta apenas o resumo pronto, com autorização antes e depois."""
-        result, original = self.auth.rpc_with_context("dashboard_payload", {}, "dashboard.view")
+        result, original = self.auth.rpc_with_context("dashboard_operacional", {}, "dashboard.view")
         atual = self.auth.require("dashboard.view")
         self._same_identity(original, atual)
         if original.permissions != atual.permissions:
@@ -151,8 +151,14 @@ class Service:
         rules = self.replenishment_rules(data["metadata"]["snapshot_date"])
         summary = preparar_resumo(data, rules)
         self._same_identity(original, self.auth.require("dashboard.view"))
-        return self.auth.rpc("dashboard_publish", {"p_batch": source["batch_id"],
-            "p_revision": source["revision"], "p_summary": summary}, "dashboard.view")
+        painel = data["panel"]
+        elegiveis = painel.loc[painel["demanda_estimavel"] & ~painel["requer_revisao"] & painel["quantidade_sugerida"].gt(0)]
+        prioridade = elegiveis.sort_values(["risco_prazo", "cobertura_dias", "codigo"],
+                                          ascending=[False, True, True]).head(20)
+        itens = [{"codigo": str(r.codigo), "produto": str(r.nome), "quantidade": int(r.quantidade_sugerida)}
+                 for r in prioridade.itertuples()]
+        return self.auth.rpc("dashboard_publicar_prioridades", {"p_batch": source["batch_id"],
+            "p_revision": source["revision"], "p_summary": summary, "p_itens": itens}, "dashboard.view")
 
     @_operation
     def load_inventory(self, module: str, month: object | None = None) -> dict:

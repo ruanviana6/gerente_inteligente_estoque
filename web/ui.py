@@ -13,6 +13,7 @@ import streamlit as st
 from web.browser_session import STATE_KEYS, incoming_ticket, render_browser_cookie, set_browser_cookie
 from web.commercial_page import comercial
 from web.errors import AppError, AuthenticationError, AuthorizationError, ConfigurationError
+from web.expedicao import expedicao
 from web.fiscal_page import fiscal
 from web.pages import ADMIN_PERMISSIONS, PAGES, _administracao
 from web.release import RELEASE
@@ -230,7 +231,9 @@ def _area_autenticada(servico: Any) -> None:
         permitidas["Inteligência Comercial"] = comercial
     if contexto.can("fiscal.view"):
         permitidas["Automação / Notas Fiscais"] = fiscal
-    ordem = ["Visão Geral", "Estoque", "Reposição Inteligente", "Inteligência Comercial", "Automação / Notas Fiscais", "Relatórios"]
+    if contexto.can("shipping.manage"):
+        permitidas["Expedição"] = expedicao
+    ordem = ["Visão Geral", "Estoque", "Reposição Inteligente", "Inteligência Comercial", "Expedição", "Automação / Notas Fiscais", "Relatórios"]
     permitidas = {nome: permitidas[nome] for nome in ordem if nome in permitidas}
     if _perfil(contexto, "role") == "Master" or any(contexto.can(p) for p in ADMIN_PERMISSIONS):
         permitidas["Administração"] = _administracao

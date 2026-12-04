@@ -149,11 +149,10 @@ def quadro_prioridades_reposicao(
             )
 
 
-def resumo_comercial_didatico(registros: list[dict], dimensao: str, alertas_mapa: dict[str, str]) -> None:
+def resumo_comercial_didatico(registros: list[dict], alertas_mapa: dict[str, str]) -> None:
     """Resumo didático no topo da Inteligência Comercial antes da lista detalhada."""
     import streamlit as st
 
-    from web.theme import surface
     if not registros:
         return
     st.subheader("O que a inteligência comercial está vendo")
@@ -169,22 +168,3 @@ def resumo_comercial_didatico(registros: list[dict], dimensao: str, alertas_mapa
     for coluna, (codigo, total) in zip(colunas, sorted(contagem.items(), key=lambda x: -x[1])):
         with coluna:
             st.metric(alertas_mapa.get(codigo, codigo), total)
-    st.markdown("**Principais pistas desta página**")
-    for indice, item in enumerate(registros[:5]):
-        titulo = alertas_mapa.get(item.get("alert_code"), "Variação observada")
-        with surface(f"comercial_resumo_{dimensao}_{indice}"):
-            st.write(f"**{titulo}**")
-            if dimensao == "customer":
-                st.write("Referência:", item.get("customer_ref", "Não informada"))
-            elif dimensao == "city":
-                st.write(
-                    "Local:",
-                    item.get("city_name") or item.get("city_code"),
-                    item.get("state") or "",
-                )
-            else:
-                st.write("SKUs:", item.get("sku_a"), "e", item.get("sku_b"))
-            st.caption(
-                f"Período {item.get('period_start')} a {item.get('period_end')} · "
-                f"calculado em {item.get('computed_at') or 'não informado'}"
-            )

@@ -6,9 +6,11 @@ todas as páginas NÃO é evidência de cobertura histórica ou de pedidos exclu
 from __future__ import annotations
 
 import hmac
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from urllib.parse import urlencode
 
 from integracoes.account_setup import (
@@ -67,9 +69,27 @@ class AuditoriaVendas:
     paginas: int = 0
     itens: int = 0
     imported: bool = field(default=False, init=False)
+    tickets: tuple[dict, ...] = field(default=(), repr=False)
     source_coverage_verified: bool = field(default=False, init=False)
     stable_line_id_verified: bool = field(default=False, init=False)
     source_updated_at_verified: bool = field(default=False, init=False)
+
+
+def _acumular_ticket(totais, row, loja, nomes_lojas, situacao):
+    if situacao.strip().casefold() != "concretizada":
+        return
+    if "loja_id" in row:
+        pertence = str(row["loja_id"]) == loja["id"]
+    else:
+        pertence = nomes_lojas.count(loja["nome"]) == 1 and row.get("nome_loja") == loja["nome"]
+    cliente, valor = row.get("cliente_id"), row.get("valor_total")
+    if (not pertence or not isinstance(cliente, str) or not re.fullmatch(r"[0-9]{1,20}", cliente)
+            or not isinstance(valor, str) or not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,8})?", valor)):
+        raise ContratoInvalido("A loja, o cliente ou o total de uma venda não pôde ser confirmado.")
+    nome = row.get("nome_cliente")
+    nome = nome if isinstance(nome, str) and nome.isprintable() and len(nome) <= 180 else cliente
+    soma, n, _ = totais.get(cliente, (Decimal(0), 0, nome))
+    totais[cliente] = (soma + Decimal(valor), n + 1, nome)
 
 
 def consultar_vendas_integrais(
@@ -81,6 +101,7 @@ def consultar_vendas_integrais(
     fim: date,
     *,
     autorizado: bool,
+    incluir_ticket: bool = False,
     transporte: TransporteConsulta | None = None,
 ) -> AuditoriaVendas:
     """Consulta até 10 páginas; retorna tudo ou falha sem persistir resultados.
@@ -105,10 +126,17 @@ def consultar_vendas_integrais(
         transport = transporte or TransporteHTTPS()
 
         def revalidar() -> None:
+            if incluir_ticket:
+                for permissao in ("finance.view", "commercial.customer_detail", "commercial.view"):
+                    auth.require(permissao)
             _validar_conta(auth, conta)
             if _configuracao(auth, carregar_configuracao, stamp, True) != config:
                 raise AuthorizationError("O acesso mudou durante a consulta de vendas.")
 
+        totais = {}
+        lojas = [x["nome"] for x in conta.lojas]
+        loja = next(x for x in conta.lojas if x["id"] == store_id)
+        nomes_situacoes = {x["id"]: x["nome"] for x in conta.situacoes}
         documentos: list[DocumentoPreviaVenda] = []
         vistos: set[str] = set()
         total_esperado = limite_efetivo = None
@@ -162,6 +190,8 @@ def consultar_vendas_integrais(
                 doc = _documento(row, inicio, fim, situacoes)
                 if doc.id in vistos:
                     raise VendaIntegralInvalida("DUPLICIDADE")
+                if incluir_ticket:
+                    _acumular_ticket(totais, row, loja, lojas, nomes_situacoes[doc.situacao_id])
                 vistos.add(doc.id)
                 documentos.append(doc)
                 itens += len(doc.itens)
@@ -179,4 +209,6 @@ def consultar_vendas_integrais(
         return AuditoriaVendas(
             store_id, inicio, fim, tuple(documentos), total_esperado,
             paginas_consultadas, itens,
+            tickets=tuple({"Cliente": nome, "Pedidos": n, "Ticket médio (R$)": float(round(soma / n, 2))}
+                          for soma, n, nome in sorted(totais.values(), key=lambda x: x[0]/x[1], reverse=True)[:20]),
         )
