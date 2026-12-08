@@ -9,6 +9,7 @@ from analytics.observational_review import ConferenciaObservada, exportar_confer
 from integracoes.gestaoclick import ContratoInvalido, GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.real_home_status import consultar_status_real
+from web.rotulos import tabela_legivel
 
 
 def priorizar_conferencia(dados: ConferenciaObservada) -> list[dict]:
@@ -78,7 +79,7 @@ def real_triage_controls(servico, contexto, loja_id: str | None = None):
             f"{dados.period_start:%d/%m/%Y}–{dados.period_end:%d/%m/%Y} · "
             f"Fotografia de estoque {dados.stock_snapshot_at:%d/%m/%Y %H:%M} (fuso da fonte)."
         )
-        st.dataframe(linhas, hide_index=True, width="stretch")
+        tabela_legivel(linhas, hide_index=True, width="stretch")
         st.download_button(
             "Exportar conferência real em CSV",
             data=exportar_conferencia_csv(dados),

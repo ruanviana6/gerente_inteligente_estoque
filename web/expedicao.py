@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+from web.rotulos import tabela_legivel
 from web.theme import page_header
 
 
@@ -12,7 +13,7 @@ def expedicao(servico, contexto):
     from web.pages import _validar_contexto
 
     page_header("Expedição", "Pedidos em separação na última sincronização. Os registros de despacho ficam no Gerente.")
-    filtro = st.radio("Fila", ["A separar e despachar", "Em atraso", "Despachados"], horizontal=True)
+    filtro = st.radio("Fila", ["Pedidos aguardando despacho", "Em atraso", "Despachados"], horizontal=True)
     historico = filtro == "Despachados"
     pagina = st.number_input("Página", value=1, min_value=1, step=1, key=f"pagina_expedicao_{filtro}")
     offset = (pagina - 1) * 50
@@ -28,10 +29,10 @@ def expedicao(servico, contexto):
         for linha in linhas:
             linha["despachado_em"] = datetime.fromisoformat(linha["despachado_em"]).astimezone(
                 ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
-        colunas = {"loja": "Loja", "pedido": "Pedido", "despachado_em": "Despacho (Fortaleza)",
-                   "responsavel": "Quem despachou", "envio": "Forma de envio", "detalhe": "Retirante ou excursão",
+        colunas = {"loja": "Loja", "pedido": "Pedido", "despachado_em": "Data e hora do despacho (Fortaleza)",
+                   "responsavel": "Quem despachou", "envio": "Forma de envio", "detalhe": "Quem retirou ou qual excursão",
                    "observacao": "Observação"}
-        st.dataframe([{titulo: linha.get(campo) for campo, titulo in colunas.items()} for linha in linhas],
+        tabela_legivel([{titulo: linha.get(campo) for campo, titulo in colunas.items()} for linha in linhas],
                      hide_index=True, width="stretch")
         return
     st.caption("Atraso a partir do segundo dia útil após a data do pedido. Contagem de segunda a sexta, horário de Fortaleza.")

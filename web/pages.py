@@ -29,6 +29,7 @@ from web.real_manual_replenishment_page import reposicao_real_manual_controls
 from web.real_replenishment_triage import real_triage_controls
 from web.real_store_selector import escolher_loja_real
 from web.reports import filtrar_relatorio
+from web.rotulos import tabela_legivel
 from web.theme import metric_card, page_header, status_badge, surface
 
 PERMISSOES = {
@@ -64,25 +65,6 @@ COLUNAS_REPOSICAO = [
     "ponto_pedido", "posicao_estoque", "estoque_alvo", "risco_prazo", "quantidade_sugerida",
     "demanda_estimavel", "requer_revisao", "aviso_qualidade",
 ]
-ROTULOS = {
-    "codigo": "SKU", "nome": "Produto", "categoria": "Categoria", "fornecedor": "Fornecedor", "status": "Situação",
-    "estoque": "Estoque (un.)", "venda_media_diaria": "Demanda/dia", "cobertura_dias": "Cobertura (dias)",
-    "prazo_entrega_dias": "Prazo (dias)", "risco_prazo": "Risco antes da entrega",
-    "aviso_qualidade": "Qualidade do histórico", "custo_unitario": "Custo unitário (R$)",
-    "capital_estoque": "Capital a custo (R$)", "quantidade_sugerida": "Sugestão (un.)",
-    "pedidos_pendentes": "Pendentes (un.)", "reservas": "Reservas (un.)",
-    "estoque_seguranca": "Segurança (un.)", "ponto_pedido": "Ponto de pedido",
-    "posicao_estoque": "Posição (un.)", "estoque_alvo": "Alvo (un.)",
-    "demanda_estimavel": "Demanda estimável", "requer_revisao": "Requer revisão",
-    "media_longa": "Média de 90 dias", "tendencia": "Tendência", "classe_abc": "ABC a custo",
-    "dias_sem_venda": "Dias sem venda", "display_name": "Nome", "role": "Perfil",
-    "active": "Conta ativa", "user_id": "Identificador", "created_at": "Registrado em",
-    "snapshot_date": "Data do estoque", "period_start": "Início do histórico",
-    "period_end": "Fim do histórico", "source": "Origem", "action": "Ação",
-    "quantidade": "Quantidade (un.)", "observacao": "Observação",
-    "previsao_30": "Demanda em 30 dias", "demanda_prazo": "Demanda até a chegada (un.)", "caixas": "Caixas sugeridas", "unidades": "Unidades sugeridas",
-    "solicitar_ate": "Solicitar até", "chegada": "Chegada estimada",
-}
 TONS_STATUS = {"Ruptura": "danger", "Crítico": "danger", "Baixo": "warning",
                "Excesso": "warning", "Parado": "info", "Saudável": "success"}
 
@@ -140,8 +122,7 @@ def _tabela(tabela: pd.DataFrame, colunas: list[str] | None = None, *, key: str,
                                 step=1, key=chave)
         inicio = (pagina - 1) * tamanho
     fatia = exibida.iloc[inicio:inicio + tamanho]
-    st.dataframe(fatia, hide_index=True, width="stretch",
-                 column_config={c: ROTULOS.get(c, c.replace("_", " ").capitalize()) for c in fatia},
+    tabela_legivel(fatia, hide_index=True, width="stretch",
                  key=key)
     if total:
         st.caption(f"Exibindo {inicio + 1}–{min(inicio + tamanho, total)} de {total} registros.")
@@ -178,7 +159,7 @@ def _carregar(servico: Any, modulo: str, contexto: Any) -> dict | None:
     _origem(dados)
     render_atualidade(dados.get("metadata"))
     if dados["panel"].empty:
-        st.info("Ainda não há base canônica de estoque e vendas para calcular indicadores. Use a fotografia real acima ou a triagem na Reposição Inteligente; não gere sugestões com dados incompletos.")
+        st.info("Ainda faltam dados de estoque e vendas para calcular os indicadores. Confira os saldos disponíveis acima ou veja os produtos que precisam de atenção em Reposição Inteligente.")
         return None
     return dados
 
@@ -226,7 +207,7 @@ def _filtros(painel: pd.DataFrame, prefixo: str) -> tuple[pd.DataFrame, dict]:
     """Mantém busca direta e filtros visíveis, sem alterar o conjunto recebido."""
     estados = sorted(painel["status"].unique().tolist())
     with surface("flatter_filtros_" + prefixo):
-        busca = st.text_input("Buscar por nome, categoria ou SKU", key=prefixo + "_busca", max_chars=120,
+        busca = st.text_input("Buscar por nome, categoria ou código do produto", key=prefixo + "_busca", max_chars=120,
                               placeholder="Digite o código ou o nome do produto").strip()
         status = st.multiselect("Situações", estados, default=estados, key=prefixo + "_status")
         opcoes = {"": "Todos os produtos", "ruptura": "Em ruptura", "risco": "Risco antes da entrega",
@@ -259,7 +240,7 @@ def _filtros(painel: pd.DataFrame, prefixo: str) -> tuple[pd.DataFrame, dict]:
 
 def _estoque(servico: Any, contexto: Any) -> None:
     """Apresenta catálogo paginado e calcula séries somente quando solicitadas."""
-    page_header("Estoque e histórico", "Saldo por produto, data da fotografia e riscos de falta.")
+    page_header("Estoque e histórico", "Consulte a quantidade de cada produto e a data do saldo.")
     real_catalog_controls(servico, contexto)
     dados = _carregar(servico, "inventory.view", contexto)
     if dados is None:
@@ -281,7 +262,7 @@ def _estoque(servico: Any, contexto: Any) -> None:
     item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
     with surface("flatter_produto"):
         st.subheader(str(item["nome"]))
-        st.caption(f"SKU {codigo}" + (f" · Categoria: {item['categoria']}" if "categoria" in item.index and pd.notna(item["categoria"]) else ""))
+        st.caption(f"Código do produto: {codigo}" + (f" · Categoria: {item['categoria']}" if "categoria" in item.index and pd.notna(item["categoria"]) else ""))
         status_badge(str(item["status"]), tone=TONS_STATUS.get(str(item["status"]), "neutral"))
         if item["risco_prazo"]:
             status_badge("Risco antes da entrega", tone="danger")
@@ -316,7 +297,7 @@ def _estoque(servico: Any, contexto: Any) -> None:
     if st.toggle("Mostrar gráficos do produto", value=False, key="estoque_graficos"):
         _graficos_produto(dados, codigo)
     else:
-        st.caption("Ative os gráficos para consultar as vendas e os snapshots deste produto.")
+        st.caption("Ative os gráficos para consultar as vendas e o histórico de estoque deste produto.")
 
 
 def _graficos_produto(dados: dict, codigo: str) -> None:
@@ -330,9 +311,9 @@ def _graficos_produto(dados: dict, codigo: str) -> None:
         st.bar_chart(historico, height=240)
     fotos = dados["snapshots"]
     fotos = fotos.loc[fotos["codigo"].eq(codigo)].sort_values("data")
-    st.markdown("**Snapshots registrados**")
+    st.markdown("**Histórico de saldos de estoque**")
     if fotos.empty:
-        st.info("Ainda não há snapshots deste produto.")
+        st.info("Ainda não há registros de estoque para este produto.")
     else:
         st.scatter_chart(fotos, x="data", y="estoque", height=240)
     st.caption("Cada ponto é uma observação de estoque. Intervalos sem foto não comprovam disponibilidade; "
@@ -341,7 +322,7 @@ def _graficos_produto(dados: dict, codigo: str) -> None:
 
 def _explicar_reposicao(item: pd.Series) -> None:
     """Mostra a fórmula auditada e seus valores sem criar compra automática."""
-    st.markdown("**Memória do cálculo de reposição**")
+    st.markdown("**Como calculamos a reposição deste produto**")
     st.metric("Sugestão (un.)", int(item["quantidade_sugerida"]) if item["demanda_estimavel"] else "Revisar dados")
     st.write(f"Posição = estoque {int(item['estoque'])} + pendentes {int(item['pedidos_pendentes'])} "
              f"− reservas {int(item['reservas'])} = {int(item['posicao_estoque'])} unidades.")
@@ -439,7 +420,7 @@ def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
         with st.expander("Por que sugeriu?", expanded=st.session_state.pop("_expandir_sugestao", False)):
             _explicar_reposicao(item)
             bloco_previsao(dados, item, referencia, True)
-            st.write(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]])
+            tabela_legivel(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]], hide_index=True)
             if item["requer_revisao"]:
                 st.warning(str(item["aviso_qualidade"]))
     if contexto.can("replenishment.export"):
@@ -506,7 +487,7 @@ def _relatorios(servico: Any, contexto: Any) -> None:
     # alteração de mês que ainda não foi usada para visualizar o relatório.
     with surface("relatorio_filtros"):
         mes = st.date_input("Mês de referência", value=anterior.date(), max_value=anterior.date()).replace(day=1)
-        st.caption("Exige histórico completo do período e fotografia de estoque no último dia do mês.")
+        st.caption("O fechamento usa as vendas do mês completo e o saldo registrado no último dia do mês.")
         gerar = st.button("Gerar relatório", type="primary")
     # O botão de exportação é independente do resultado momentâneo do formulário.
     # Assim seu clique continua disponível no rerun, sem reter relatório ou CSV.
@@ -546,7 +527,7 @@ def _relatorios(servico: Any, contexto: Any) -> None:
                 _tabela(pd.DataFrame(relatorio[chave]), key="relatorio_" + chave, paginar=False)
     if contexto.can("finance.view") and "financeiro" in relatorio:
         financeiro = relatorio["financeiro"]
-        st.subheader("Indicadores a custo")
+        st.subheader("Valor do estoque pelo preço de custo")
         colunas_financeiras = st.columns(2, gap="small", wrap=True)
         with colunas_financeiras[0]:
             metric_card("Capital em estoque no fechamento", _moeda(financeiro.get("capital_estoque")),

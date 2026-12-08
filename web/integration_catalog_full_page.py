@@ -9,6 +9,7 @@ from integracoes.account_setup import registrar_fonte, validar_conta
 from integracoes.catalog_full import PaginacaoCatalogoInvalida, consultar_catalogo_completo
 from integracoes.gestaoclick import GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
+from web.rotulos import tabela_legivel
 from web.sales_service import access_stamp
 
 _KEY = "_gc_catalogo_completo"
@@ -106,7 +107,7 @@ def catalog_full_controls(servico, carregar_configuracao, conta, loja_id: str) -
             "Estoque desta loja": format(p.estoque, "f") if p.estoque is not None else "Não informado",
             "Variações sem ID": sum(v.id is None for v in p.variacoes),
         } for p in catalogo.produtos[:20]]
-        st.dataframe(linhas, hide_index=True, width="stretch")
+        tabela_legivel(linhas, hide_index=True, width="stretch")
         st.caption(
             "A tabela mostra até 20 produtos da consulta integral, sem preços ou clientes. "
             "Compare a contagem, a loja e os saldos com o GestãoClick antes de confirmar. "

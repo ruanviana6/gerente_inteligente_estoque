@@ -51,7 +51,7 @@ def test_fluxo_alerta_ate_previsao_e_sugestao(monkeypatch):
     assert codigo
     textos = _textos(app)
     assert "Previsão de demanda até a chegada" in textos or "Previsão indisponível" in textos
-    assert "Memória do cálculo de reposição" in textos
+    assert "Como calculamos a reposição deste produto" in textos
 
 
 def test_lista_do_indicador_tem_o_mesmo_tamanho_do_numero(monkeypatch):

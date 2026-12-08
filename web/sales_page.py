@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from dados import hoje_local
+from web.rotulos import tabela_legivel
 from web.sales_service import SalesService, access_stamp
 from web.theme import metric_card, page_header
 
@@ -84,28 +85,28 @@ def vendas(servico, contexto):
         if buscar:
             produtos = produtos[produtos["sku"].str.contains(buscar, case=False, regex=False) |
                                 produtos["nome"].str.contains(buscar, case=False, regex=False)]
-        st.dataframe(produtos, hide_index=True, width="stretch")
+        tabela_legivel(produtos, hide_index=True, width="stretch", column_config={"unidades": "Unidades no período"})
     else:
         st.info("Não há vendas fechadas para os filtros selecionados.")
     with st.expander("Categoria, fornecedor e loja"):
         for chave in ("categorias", "fornecedores", "lojas"):
             st.write(chave.capitalize())
-            st.dataframe(pd.DataFrame(resultado[chave]), hide_index=True, width="stretch")
+            tabela_legivel(pd.DataFrame(resultado[chave]), hide_index=True, width="stretch", column_config={"unidades": "Unidades no período"})
     with st.expander("Variação no calendário e sazonalidade"):
         sazonal = resultado["sazonalidade"]
         st.write(sazonal["classificacao"])
         st.info(sazonal["limitacao"])
-        st.dataframe(pd.DataFrame(sazonal["mes"]), hide_index=True, width="stretch")
+        tabela_legivel(pd.DataFrame(sazonal["mes"]), hide_index=True, width="stretch", column_config={"unidades": "Unidades no período"})
         for chave in ("semana", "dia_semana", "trimestre", "recorrencias"):
             st.write(chave.replace("_", " ").capitalize())
-            st.dataframe(pd.DataFrame(sazonal[chave]), hide_index=True, width="stretch")
+            tabela_legivel(pd.DataFrame(sazonal[chave]), hide_index=True, width="stretch", column_config={"unidades": "Unidades no período"})
     with st.expander("Produtos comprados juntos"):
         cestas = resultado["cestas"]
         st.caption(cestas["explicacao"])
         if not cestas["disponivel"]:
             st.info(cestas["motivo"])
         else:
-            st.dataframe(pd.DataFrame(cestas["pares"]), hide_index=True, width="stretch")
+            tabela_legivel(pd.DataFrame(cestas["pares"]), hide_index=True, width="stretch", column_config={"unidades": "Unidades no período"})
     for insight in resultado["insights"]:
         with st.expander(insight["titulo"]):
             st.write(insight["explicacao"])

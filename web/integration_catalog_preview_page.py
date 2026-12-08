@@ -12,6 +12,7 @@ from integracoes.catalog_preview import (
 )
 from integracoes.gestaoclick import GestaoClickError
 from web.errors import AuthenticationError, AuthorizationError
+from web.rotulos import tabela_legivel
 
 
 def catalog_preview_controls(servico, carregar_configuracao, conta, loja_id: str) -> None:
@@ -103,7 +104,7 @@ def catalog_preview_controls(servico, carregar_configuracao, conta, loja_id: str
                 "Estoque da variação": valor(variacao.estoque),
                 "Combinação API": variacao.variacao_api_id or "Não informada",
             })
-    st.dataframe(linhas, hide_index=True, width="stretch")
+    tabela_legivel(linhas, hide_index=True, width="stretch")
     st.caption("Somente amostra: não foi verificada a correspondência entre o ID de "
                "variação de uma venda e a linha de estoque do catálogo, nem a "
                "abrangência completa de produtos, lotes ou unidades. "

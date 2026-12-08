@@ -14,6 +14,7 @@ from integracoes.account_setup import validar_conta
 from integracoes.gestaoclick import ContratoInvalido, GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.integration_sales_audit_page import _id_fonte
+from web.rotulos import tabela_legivel
 
 _FUSO = ZoneInfo("America/Fortaleza")
 
@@ -101,7 +102,7 @@ def operational_review_controls(servico, conta, loja_id):
                     "Verificar saldo atual"
                 ),
             })
-        st.dataframe(linhas, hide_index=True, width="stretch")
+        tabela_legivel(linhas, hide_index=True, width="stretch")
         st.download_button(
             "Exportar conferência em CSV",
             data=exportar_conferencia_csv(dados),

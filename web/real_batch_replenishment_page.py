@@ -17,6 +17,7 @@ from reposicao.quadro_real import construir_quadro_real, exportar_quadro_real_cs
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.integration_page import _secrets
 from web.real_home_status import consultar_status_real
+from web.rotulos import tabela_legivel
 from web.sales_service import access_stamp
 
 _QUADRO_KEY = "_quadro_reposicao_get_por_loja"
@@ -95,7 +96,7 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
     auth = servico.auth
     acesso = auth.require("integrations.manage")
     stamp = access_stamp(acesso, auth.generation)
-    with st.expander("Conferir todos os produtos — saldo GET e vendas observadas"):
+    with st.expander("Conferir estoque e pedidos de todos os produtos"):
         st.caption(
             "Uma consulta manual por loja, com até 10 páginas do GestãoClick. "
             "Os saldos são do instante da consulta, não um acompanhamento contínuo; "
@@ -120,7 +121,7 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
                 st.warning("Marque a autorização de leitura antes da consulta.")
                 return
             try:
-                with st.spinner("Conferindo o catálogo integral da loja por GET…"):
+                with st.spinner("Consultando os produtos da loja no GestãoClick…"):
                     catalogo, momento = consultar_catalogo_para_quadro(
                         auth, loja_id, autorizado=True,
                     )
@@ -174,7 +175,7 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
                 "A amostra ainda não comprova vendas excluídas, devoluções ou cobertura da API."
             )
         if entrada["observacao_indisponivel"]:
-            st.warning("A consulta da observação falhou. Saldos GET apresentados sem dados de vendas.")
+            st.warning("A consulta da observação falhou. A tabela mostra apenas os saldos do GestãoClick.")
         if quadro.observados_sem_catalogo:
             st.warning(
                 f"{quadro.observados_sem_catalogo} produto(s) observados em vendas não "
@@ -204,7 +205,7 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
         st.caption(f"{len(linhas)} produto(s) encontrados nesta conferência.")
         _mostrar_detalhe_produto(linhas, loja_id)
         with st.expander("Ver tabela completa — deslize para as colunas à direita"):
-            st.dataframe(linhas, hide_index=True, width="stretch")
+            tabela_legivel(linhas, hide_index=True, width="stretch")
         if contexto.can("replenishment.export") and contexto.can("inventory.export"):
             st.download_button(
                 "Exportar quadro completo (CSV)",

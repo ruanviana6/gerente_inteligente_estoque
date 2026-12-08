@@ -11,6 +11,7 @@ from integracoes.account_setup import validar_conta
 from integracoes.gestaoclick import GestaoClickError
 from integracoes.native_preview import PaginacaoAmostraInvalida, consultar_previa_vendas
 from web.errors import AuthenticationError, AuthorizationError
+from web.rotulos import tabela_legivel
 
 _TIPOS = {"produto": "Produtos"}  # Escopo operacional habilitado.
 
@@ -105,4 +106,4 @@ def native_preview_controls(servico, carregar_configuracao, conta, loja_id: str)
             linhas.append({**cabecalho, "Produto (ID)": "Sem itens retornados",
                            "Variação (ID)": "Não informada", "Quantidade": "Não informada",
                            "Unidade": "Não informada"})
-    st.dataframe(linhas, hide_index=True, width="stretch")
+    tabela_legivel(linhas, hide_index=True, width="stretch")

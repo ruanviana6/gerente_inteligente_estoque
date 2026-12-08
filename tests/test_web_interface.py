@@ -276,7 +276,7 @@ def test_painel_exibe_kpis_do_motor_e_somente_navegacao_autorizada(monkeypatch):
     assert app.sidebar.radio[0].options == ["Visão Geral"]
     metricas = {m.label: m.value for m in app.metric}
     assert len(metricas) == 6
-    assert metricas["Em ruptura"] == str(int(servico.dados["panel"]["status"].eq("Ruptura").sum()))
+    assert metricas["Sem estoque e com demanda"] == str(int(servico.dados["panel"]["status"].eq("Ruptura").sum()))
     assert metricas["Risco antes da chegada"] == str(int(servico.dados["panel"]["risco_prazo"].sum()))
     assert "Capital conhecido em estoque" not in metricas
     assert "Produtos com sugestão" not in metricas

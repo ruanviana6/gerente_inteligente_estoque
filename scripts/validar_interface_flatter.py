@@ -231,14 +231,14 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
                 pagina, f"painel-{largura}", destino, estrito, miniaturas,
             )
             navegar(pagina, "Estoque")
-            pagina.get_by_label("Buscar por nome, categoria ou SKU", exact=True).fill("FT-00002")
-            pagina.get_by_label("Buscar por nome, categoria ou SKU", exact=True).press("Enter")
+            pagina.get_by_label("Buscar por nome, categoria ou código do produto", exact=True).fill("FT-00002")
+            pagina.get_by_label("Buscar por nome, categoria ou código do produto", exact=True).press("Enter")
             aguardar_tela(pagina)
-            pagina.get_by_text("SKU FT-00002", exact=False).wait_for()
+            pagina.get_by_text("Código do produto: FT-00002", exact=False).wait_for()
             graficos = pagina.get_by_label("Mostrar gráficos do produto", exact=True)
             pagina.get_by_text("Mostrar gráficos do produto", exact=True).click()
             expect(graficos).to_be_checked()
-            pagina.get_by_text("Snapshots registrados", exact=True).wait_for()
+            pagina.get_by_text("Histórico de saldos de estoque", exact=True).wait_for()
             aguardar_tela(pagina)
             pagina.get_by_role("heading", name="Produto fictício 0002", exact=True).scroll_into_view_if_needed()
             resultados["telas"][f"estoque-detalhe-{largura}"] = verificar_layout(
@@ -321,7 +321,7 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
         master.get_by_role("button", name="Sair", exact=True).click()
         master.get_by_role("button", name="Entrar", exact=True).wait_for()
         navegar(paginas["Operador"], "Estoque")
-        assert paginas["Operador"].get_by_label("Buscar por nome, categoria ou SKU", exact=True).is_visible()
+        assert paginas["Operador"].get_by_label("Buscar por nome, categoria ou código do produto", exact=True).is_visible()
         conferir_perfil(paginas["Visualizador"], "Visualizador")
         resultados["fluxos"]["logout-isolado-entre-contextos"] = "aprovado"
 
