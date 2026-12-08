@@ -79,7 +79,7 @@ def operational_review_controls(servico, conta, loja_id):
         a, b, c = st.columns(3)
         a.metric("Vendas fechadas observadas", dados.closed_documents)
         b.metric("Produtos com movimento UN observado", dados.product_count)
-        c.metric("Unidades UN observadas no período", f"{dados.total_observed_un:,.0f}".replace(",", "."))
+        c.metric("Unidades em separação ou concretizadas", f"{dados.total_observed_un:,.0f}".replace(",", "."))
         st.caption(
             "Ordenado por unidades comercialmente observadas no período; o código interno pertence à fotografia salva, não é uma consulta atual ao ERP. "
             "sem somar outras janelas ou reconsultas. Saldo da fotografia "

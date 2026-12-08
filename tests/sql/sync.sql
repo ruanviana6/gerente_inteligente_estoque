@@ -41,6 +41,13 @@ select sync_test.check(private.expedicao_limite(private.expedicao_limite('2026-1
 set local role authenticated;
 select sync_test.login(1);
 select (public.integration_register_source('teste1','Fonte fictícia',array['loja1','loja2'])->>'id') source \gset
+select sync_test.check(public.pedidos_abertos_ler(:'source','loja1')='{}'::jsonb,'primeira consulta sem dados');
+select sync_test.check(public.pedidos_abertos_salvar(:'source','loja1',current_date-5,current_date-1,now()-interval '2 seconds',
+ '[{"id":"01","separacao":"4","andamento":null}]'),'salva quantidades da loja');
+select sync_test.check(public.pedidos_abertos_ler(:'source','loja2')='{}'::jsonb,'outra loja isolada');
+select sync_test.check(public.pedidos_abertos_salvar(:'source','loja1',current_date-5,current_date-1,now(),'[]'),'remove pedidos concluídos na atualização');
+select sync_test.check(not public.pedidos_abertos_salvar(:'source','loja1',current_date-5,current_date-1,now()-interval '1 second','[]'),'consulta mais antiga descartada');
+select sync_test.check(public.pedidos_abertos_ler(:'source','loja1')->'produtos'='[]'::jsonb,'quadro vazio confirmado');
 select sync_test.check(jsonb_array_length(public.integration_sources())=1,'fonte limitada à organização');
 select sync_test.denied($q$select public.integration_register_source('teste1','Fonte',array['loja1','loja1'])$q$,'22023','lojas duplicadas recusadas');
 select j->>'id' run,j->>'claim_token' token from public.sync_begin(:'source','loja1','74000000-0000-4000-8000-000000000001','2020-01-01','2020-01-31',1,4,repeat('a',64)) j \gset
