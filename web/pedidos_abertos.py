@@ -9,6 +9,7 @@ from dados import hoje_local
 from integracoes.account_setup import consultar_conta, validar_conta
 from integracoes.gestaoclick import ContratoInvalido, GestaoClickError
 from integracoes.sales_audit import consultar_vendas_integrais
+from web.alertas_produto import IDADE_MAXIMA_SALDO_DIAS
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.rotulos import tabela_legivel
 from web.sales_service import access_stamp
@@ -35,6 +36,17 @@ def quantidades_abertas(documentos, situacoes):
                 totais[campo] += item.quantidade
     return [{"id": codigo, **{campo: format(qtd, "f") if qtd is not None else None
                               for campo, qtd in totais.items()}} for codigo, totais in produtos.items()]
+
+
+def total_unidades(produtos, situacao):
+    total = Decimal(0)
+    for produto in produtos:
+        if produto[situacao] is None:
+            return "Unidade a conferir"
+        total += Decimal(produto[situacao])
+    inteiro, _, fracao = format(total, ",f").partition(".")
+    fracao = fracao.rstrip("0")
+    return inteiro.replace(",", ".") + ("," + fracao if fracao else "")
 
 
 def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
@@ -76,6 +88,13 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
     hora = datetime.fromisoformat(salvo["consultado_em"]).astimezone(ZoneInfo("America/Fortaleza"))
     inicio, fim = (date.fromisoformat(salvo[c]) for c in ("inicio", "fim"))
     st.caption(f"Pedidos datados de {inicio:%d/%m/%Y} a {fim:%d/%m/%Y} · Situação consultada em {hora:%d/%m/%Y às %H:%M} (Fortaleza).")
+    separacao, andamento = st.columns(2)
+    separacao.metric("Unidades em separação", total_unidades(salvo["produtos"], "separacao"))
+    andamento.metric("Unidades em andamento", total_unidades(salvo["produtos"], "andamento"))
+    if foto:
+        data_saldo = foto["created_at"].astimezone(ZoneInfo("America/Fortaleza")).date()
+        if (hoje_local().date() - data_saldo).days > IDADE_MAXIMA_SALDO_DIAS:
+            st.warning(f"O último saldo é de {data_saldo:%d/%m/%Y}. Atualize o catálogo na aba Estoque antes de planejar a reposição.")
     saldos = {r["Produto (ID)"]: r for r in foto["rows"]} if foto else {}
     linhas = []
     for item in salvo["produtos"]:

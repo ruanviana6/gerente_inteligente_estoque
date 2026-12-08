@@ -300,3 +300,12 @@ def test_pedidos_abertos_recusam_loja_desconhecida(auth, configuracao, conta):
     with pytest.raises(ContratoInvalido, match="loja"):
         consultar_vendas_integrais(auth, lambda: configuracao, conta, "001", INICIO, FIM,
                                     autorizado=True, conferir_loja=True, transporte=TransporteFicticio(pagina(1, 1)))
+
+
+def test_resumo_preserva_unidade_desconhecida_e_precisao():
+    from web.pedidos_abertos import total_unidades
+
+    produtos = [{"separacao": "1000.05", "andamento": None}, {"separacao": "0.01", "andamento": "7"}]
+    assert total_unidades(produtos, "separacao") == "1.000,06"
+    assert total_unidades(produtos, "andamento") == "Unidade a conferir"
+    assert total_unidades([], "separacao") == "0"
