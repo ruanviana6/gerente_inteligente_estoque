@@ -96,10 +96,18 @@ def automation_controls(servico, loader):
                 _, source, store = validated_scope(values, context.profile.organization_id)
                 status = _rpc(auth, stamp, "sync_automation_status", {"p_source_id": source, "p_store_id": store})
                 if status:
-                    st.write({key: status.get(key) for key in (
-                        "enabled", "history_start", "history_end", "phase", "next_due",
-                        "last_success", "last_error_code", "run_count", "max_runs",
-                    )})
+                    etapas = {"backfill": "Importando o histórico", "incremental": "Atualizando as vendas recentes"}
+                    st.write({
+                        "Agendamento": "Ativo" if status.get("enabled") else "Pausado",
+                        "Início do histórico": status.get("history_start"),
+                        "Fim do histórico": status.get("history_end"),
+                        "Etapa": etapas.get(status.get("phase"), "Não informada"),
+                        "Próxima execução prevista": status.get("next_due"),
+                        "Última atualização concluída": status.get("last_success") or "Ainda não registrada",
+                        "Código do último erro": status.get("last_error_code"),
+                        "Execuções realizadas": status.get("run_count"),
+                        "Limite de execuções": status.get("max_runs"),
+                    })
                     st.caption("Ativação no banco não comprova executor configurado. Confira a última execução "
                                "bem-sucedida. Cobertura integral não é presumida pelo agendamento.")
                 else:

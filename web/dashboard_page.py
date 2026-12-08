@@ -10,11 +10,12 @@ from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import secao_atencao_hoje
 from web.real_catalog_stock_page import consultar_catalogo_real
 from web.real_home_status import consultar_fontes_reais, consultar_status_real
+from web.rotulos import tabela_legivel
 from web.theme import metric_card, page_header, surface
 
 ALERTAS = {
     'risk': ('Risco antes da chegada da produção', 'O prazo da indústria pode ultrapassar a cobertura elegível.', 'Reposição Inteligente', 'risco'),
-    'stockout': ('Ruptura observada', 'O saldo informado é zero; ausência de venda não prova ausência de demanda.', 'Estoque', 'ruptura'),
+    'stockout': ('Falta de estoque registrada', 'O saldo informado é zero; ausência de venda não prova ausência de demanda.', 'Estoque', 'ruptura'),
     'production': ('Revisar a próxima solicitação', 'Há produtos com sugestão. Confira cobertura e conversão por embalagem.', 'Reposição Inteligente', ''),
     'excess': ('Excesso ou produtos com baixo giro', 'A classificação depende do histórico declarado e da disponibilidade.', 'Estoque', ''),
     'quality': ('Revisar a qualidade do histórico', 'Faltam dados ou há disponibilidade incerta; as recomendações exigem revisão.', 'Estoque', 'qualidade'),
@@ -73,20 +74,20 @@ def _observacao_da_loja(servico, contexto, loja_id):
                 "de demanda registrada. Faça a primeira conferência na aba Estoque."
             )
             return
-        st.subheader("Estoque real · última fotografia salva")
+        st.subheader("Estoque na última consulta ao GestãoClick")
         a, b = st.columns(2)
-        a.metric("Produtos na fotografia", len(foto["rows"]))
-        b.metric("Soma dos saldos fotografados", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
+        a.metric("Produtos consultados", len(foto["rows"]))
+        b.metric("Total em estoque na consulta", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
         horario = foto["created_at"].astimezone(ZoneInfo("America/Fortaleza"))
-        st.caption(f'Loja {loja_id} · Fotografado em {horario:%d/%m/%Y %H:%M} (Fortaleza).')
+        st.caption(f'Loja {loja_id} · Estoque consultado em {horario:%d/%m/%Y %H:%M} (Fortaleza).')
         st.warning(
             "Saldo HISTÓRICO, não atual. Ainda não há observação comercial "
             "reconciliada para esta loja; não é seguro calcular reposição."
         )
         zerados = [row for row in foto["rows"] if row["Saldo na fotografia (não atual)"] == 0]
         if zerados and contexto.can("inventory.view"):
-            st.subheader("Produtos com saldo zero na fotografia")
-            st.dataframe(pd.DataFrame(zerados)[["Produto", "Produto (ID)", "Saldo na fotografia (não atual)"]],
+            st.subheader("Produtos sem estoque na última consulta")
+            tabela_legivel(pd.DataFrame(zerados)[["Produto", "Produto (ID)", "Saldo na fotografia (não atual)"]],
                          hide_index=True, width="stretch")
         faltam = sum(row["Produto"] == "Não informado" for row in foto["rows"])
         if faltam:
@@ -95,24 +96,25 @@ def _observacao_da_loja(servico, contexto, loja_id):
                 "Atualize o catálogo pela aba Estoque para carregar os rótulos reais."
             )
         return
-    st.subheader("Dados reais da Flatter · última coleta salva")
+    st.subheader("Pedidos e estoque · última consulta salva")
     a, b, c = st.columns(3)
-    a.metric("Pedidos fechados observados", dados.closed_documents)
-    b.metric("Unidades UN observadas", f"{dados.total_observed_un:,.0f}".replace(",", "."))
-    c.metric("Produtos com UN observada", dados.product_count)
+    a.metric("Pedidos considerados no período", dados.closed_documents)
+    b.metric("Unidades nos pedidos do período", f"{dados.total_observed_un:,.0f}".replace(",", "."))
+    c.metric("Produtos contados em unidades", dados.product_count)
     observado = dados.observed_at.astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
     estoque = dados.stock_snapshot_at.astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
     st.caption(
         f"Loja {dados.store_id} · Vendas observadas de "
         f"{dados.period_start:%d/%m/%Y} a {dados.period_end:%d/%m/%Y} · "
-        f"Observação gravada {observado} · Estoque fotografado {estoque}."
+        f"Pedidos consultados em {observado} · Estoque consultado em {estoque} (Fortaleza). "
+        "A contagem inclui itens em unidades de pedidos em separação ou concretizados."
     )
     if contexto.can("inventory.view"):
         priorizadas = sorted(dados.rows, key=lambda r: (r.stock_snapshot is None,
                              r.stock_snapshot != 0, -r.observed_un, r.product_id))
         st.subheader("Produtos para conferir agora")
-        st.dataframe([{"Produto": r.product_name or r.product_id, "Saída observada (UN)": float(r.observed_un),
-                       "Saldo na fotografia": float(r.stock_snapshot) if r.stock_snapshot is not None else None,
+        tabela_legivel([{"Produto": r.product_name or r.product_id, "Unidades nos pedidos do período": float(r.observed_un),
+                       "Estoque na data da consulta": float(r.stock_snapshot) if r.stock_snapshot is not None else None,
                        "Ação": ("Conferir saldo e prazo de reposição" if r.stock_snapshot == 0
                                 else "Verificar saldo" if r.stock_snapshot is None else "Acompanhar saídas")}
                       for r in priorizadas[:20]], hide_index=True, width="stretch")
@@ -122,11 +124,11 @@ def _observacao_da_loja(servico, contexto, loja_id):
         for row in dados.rows
     )
     st.caption(
-        f"Na última fotografia, {zerados} produtos observados tinham saldo zero "
+        f"Na data da consulta, {zerados} produtos observados tinham saldo zero "
         f"e {baixos} tinham entre 1 e 10 unidades. Confira no ERP antes de agir."
     )
     st.warning(
-        "Fotografias do Supabase, não leituras ao vivo. "
+        "Os saldos mostram a quantidade registrada na data indicada. "
         "Esses números NÃO são vendas consolidadas nem cálculo de reposição. "
         "Atualize os dados pela Administração antes de tomar decisões."
     )
@@ -160,7 +162,7 @@ def visao_geral(servico, contexto):
         idade = (hoje_local().date() - pd.Timestamp(meta["snapshot_date"]).date()).days
         if 0 <= idade <= IDADE_MAXIMA_SALDO_DIAS:
             st.subheader("Reposições prioritárias")
-            st.dataframe([{"Produto": item["produto"], "SKU": item["codigo"],
+            tabela_legivel([{"Produto": item["produto"], "SKU": item["codigo"],
                            "Reposição sugerida (un.)": item["quantidade"]} for item in itens],
                          hide_index=True, width="stretch")
         else:
@@ -179,7 +181,7 @@ def visao_geral(servico, contexto):
     comercial = dados.get('commercial') or {}
     caixas = reposicao.get('boxes')
     cards = [
-        ('Em ruptura', estoque['stockouts'], 'Saldo informado igual a zero', 'danger'),
+        ('Produtos sem estoque', estoque['stockouts'], 'Saldo informado igual a zero', 'danger'),
         ('Risco antes da chegada', estoque['risk'], 'Prazo da indústria e demanda elegível', 'warning'),
         ('Próxima solicitação', f'{caixas} caixas' if caixas is not None else 'Revisar dados',
          'Solicitar até ' + (reposicao.get('next_request') or 'data não estimada'), 'brand'),
@@ -197,7 +199,7 @@ def visao_geral(servico, contexto):
     if reposicao:
         st.caption(f'Ciclos {reposicao["primary"]}/{reposicao["alternative"]} dias · '
                    f'Referência editável de {reposicao["reference_boxes"]} caixas, sem pressupor capacidade do caminhão. '
-                   f'SKUs que exigem revisão de embalagem/qualidade: {reposicao["unknown_packaging"]}.')
+                   f'Produtos com embalagem ou dados a conferir: {reposicao["unknown_packaging"]}.')
     if vendas.get('change_pct') is not None:
         st.caption(f'Variação observada de unidades: {vendas["change_pct"]:+.1f}% frente aos 30 dias anteriores. '
                    'A comparação não corrige demanda perdida nem comprova sazonalidade.')

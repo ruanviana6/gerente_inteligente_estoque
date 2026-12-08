@@ -13,6 +13,7 @@ from sincronizacao.service import SyncCoordinator
 from web.errors import AppError, AuthenticationError, AuthorizationError, RateLimited, ServiceUnavailable
 from web.integration_account_page import account_setup_controls
 from web.integration_automation_page import automation_controls
+from web.rotulos import tabela_legivel
 from web.sales_service import access_stamp
 from web.theme import page_header
 
@@ -61,7 +62,7 @@ def integracoes(servico, contexto):
     atual = servico.auth.require("integrations.manage")
     if atual.profile.role != "Master":
         raise AuthorizationError("Somente o Master gerencia sincronizações.")
-    page_header("Integrações", "GestãoClick → cópia analítica. Exclusivamente leitura no ERP.")
+    page_header("Integrações", "Consulte e importe dados do GestãoClick para os relatórios do Gerente.")
     st.info("Consulte o agendamento abaixo ou prepare uma prévia manual. Nenhum fluxo realiza "
             "baixa ou outra escrita no GestãoClick.")
     account_setup_controls(servico, _secrets)
@@ -159,7 +160,7 @@ def integracoes(servico, contexto):
         st.write({k: resumo.get(k) for k in ("status", "row_count", "net_quantity", "changed_rows",
                                             "period_start", "period_end", "checkpoint")})
         st.caption("A contagem reconciliada comprova o lote recebido; não prova que o ERP liberou todos os registros.")
-        st.dataframe(resumo.get("sample", []), hide_index=True, width="stretch")
+        tabela_legivel(resumo.get("sample", []), hide_index=True, width="stretch")
         confirmado = st.checkbox("Conferi a amostra, quantidades, totais e abrangência completa do período")
         if st.button("Confirmar sincronização interna", disabled=not confirmado, type="primary"):
             coordenador.commit(previa["id"], previa["claim_token"], coverage_confirmed=True)
@@ -191,7 +192,7 @@ def integracoes(servico, contexto):
             if assinatura != access_stamp(servico.auth.require("integrations.manage"), servico.auth.generation):
                 raise AuthorizationError("O acesso mudou durante a consulta do histórico.")
             if historico:
-                st.dataframe(historico, hide_index=True, width="stretch")
+                tabela_legivel(historico, hide_index=True, width="stretch")
             else:
                 st.info("Nenhuma execução registrada.")
     _verificar_conexao(servico, atual)

@@ -138,7 +138,7 @@ def bloco_previsao(dados: dict, item: pd.Series, referencia: date, mostrar_quant
     colunas = st.columns(3, gap="small", wrap=True)
     colunas[0].metric(f"Demanda esperada em {prazo} dias", f"{previsao.demanda_esperada:.1f} un.")
     ev = previsao.avaliacao
-    colunas[1].metric("Erro observado (WAPE)", f"{ev.wape * 100:.0f}%" if ev and ev.wape is not None else "Sem medida")
+    colunas[1].metric("Erro da previsão (% ponderado)", f"{ev.wape * 100:.0f}%" if ev and ev.wape is not None else "Sem medida")
     colunas[2].metric("Histórico elegível", f"{previsao.dias_elegiveis} dias")
     nome = "média móvel de 30 dias" if previsao.metodo == "media_movel" else "Croston/SBA"
     st.write(f"Método: {nome}. Padrão da demanda: {previsao.padrao}. Horizonte: {prazo} dias, igual ao prazo do fornecedor.")

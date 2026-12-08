@@ -14,6 +14,7 @@ from integracoes.gestaoclick import ContratoInvalido, GestaoClickError
 from integracoes.sales_audit import consultar_vendas_integrais
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.integration_sales_audit_page import _LOJA_STATUS_CONFERIDOS, _id_fonte
+from web.rotulos import tabela_legivel
 from web.sales_service import access_stamp
 
 _KEY = "_gc_demanda_observada_previa"
@@ -141,7 +142,7 @@ def demand_observation_controls(servico, carregar_configuracao, conta, loja_id: 
                 "Itens com unidade não suportada": dados["p_unsupported_unit"],
             })
             if previa["products"]:
-                st.dataframe(
+                tabela_legivel(
                     list(previa["products"][:25]), hide_index=True, width="stretch",
                 )
                 st.caption(
@@ -222,7 +223,7 @@ def demand_observation_controls(servico, carregar_configuracao, conta, loja_id: 
                 if not isinstance(historico, list):
                     raise ContratoInvalido("Histórico incompleto.")
                 if historico:
-                    st.dataframe(historico, hide_index=True, width="stretch")
+                    tabela_legivel(historico, hide_index=True, width="stretch")
                 else:
                     st.info("Ainda não há observações salvas nesta loja.")
             except (AuthenticationError, AuthorizationError):

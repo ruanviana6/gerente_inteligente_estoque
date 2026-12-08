@@ -10,12 +10,13 @@ from datetime import date
 import pandas as pd
 
 from web.alertas_produto import gerar_alertas, selecionar_indicador
+from web.rotulos import tabela_legivel
 
 ABAS = (
     ("reposicao", "Precisa repor"),
     ("risco", "Pode acabar antes"),
     ("ruptura", "Em ruptura"),
-    ("excesso", "Parado / excesso"),
+    ("excesso", "Sem giro ou com estoque em excesso"),
     ("revisao", "Dados a revisar"),
 )
 
@@ -91,21 +92,10 @@ def quadro_prioridades_reposicao(
     if not mostrar_quantidade and "quantidade_sugerida" in colunas:
         colunas.remove("quantidade_sugerida")
 
-    st.dataframe(
+    tabela_legivel(
         visivel[colunas],
         hide_index=True,
         width="stretch",
-        column_config={
-            "codigo": "Código",
-            "nome": "Produto",
-            "status": "Status",
-            "estoque": "Saldo",
-            "cobertura": "Cobertura",
-            "prazo_entrega_dias": "Prazo fornecedor (dias)",
-            "venda_media_diaria": "Demanda média/dia",
-            "quantidade_sugerida": "Sugestão (un.)",
-            "pedidos_pendentes": "Pendentes (un.)",
-        },
         key=f"quadro_prioridades_{chave_escolhida}",
     )
     st.caption(
@@ -142,7 +132,7 @@ def quadro_prioridades_reposicao(
             st.write(alerta.evidencia)
             st.caption(f"Período: {alerta.periodo or 'não informado'} · {alerta.acao}")
             st.button(
-                "Abrir memória do cálculo",
+                "Ver como a quantidade foi calculada",
                 key=f"quadro_abrir_{chave_escolhida}_{indice}",
                 on_click=abrir_produto,
                 args=(alerta.codigo, "Reposição Inteligente"),

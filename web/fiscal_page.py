@@ -5,6 +5,7 @@ import streamlit as st
 from fiscal.regras import ESTADOS, MODALIDADES_FRETE, TIPOS_CONTRIBUINTE, elegibilidade
 from web.errors import AppError
 from web.fiscal_real_read_page import fiscal_real_read_controls
+from web.rotulos import tabela_legivel
 from web.theme import page_header, surface
 
 
@@ -50,7 +51,7 @@ def _pedido(servico, contexto):
         st.subheader(f'Pedido {pedido["numero"]} · DEMO')
         st.write(f'Origem: FLT Comércio · Cadastro: Flagship - Flatter · UF: {pedido["uf"]}')
         st.write(f'Destinatário fictício: {pedido["cliente"]} · Situação: {pedido["situacao"]}')
-        st.dataframe(pedido['itens'], hide_index=True, width='stretch', key='fiscal_itens')
+        tabela_legivel(pedido['itens'], hide_index=True, width='stretch', key='fiscal_itens')
         st.write(f'Valor total fictício: R$ {pedido["valor_total"]:.2f}')
         liberado, motivo = elegibilidade(pedido)
         st.caption(motivo)
@@ -63,13 +64,13 @@ def _pedido(servico, contexto):
     if not contexto.can('fiscal.create_request'):
         st.info('Seu acesso permite consulta. Solicitar uma nota exige permissão fiscal específica.')
         return
-    st.subheader('Dados fiscais manuais')
+    st.subheader('Dados fiscais para preencher')
     identificador = st.session_state.get('_fiscal_preview_id')
     if not identificador:
         # As duas escolhas são enviadas juntas, evitando rerenders que fecham
         # o seletor no celular. Nenhum valor padrão é reaproveitado de pedidos.
         with st.form('fiscal_escolhas_manuais'):
-            frete = st.selectbox('Modalidade do frete', list(MODALIDADES_FRETE), index=None,
+            frete = st.selectbox('Quem paga o frete (modalidade)', list(MODALIDADES_FRETE), index=None,
                                 format_func=lambda codigo: f'{codigo} · {MODALIDADES_FRETE[codigo]}',
                                 placeholder='Selecione uma modalidade', key='fiscal_frete')
             contribuinte = st.selectbox('Tipo de contribuinte', list(TIPOS_CONTRIBUINTE), index=None,
@@ -129,7 +130,7 @@ def _historico(servico, contexto):
     if not linhas:
         st.info('Nenhuma solicitação nesta página. O histórico respeita sua organização e suas permissões.')
     else:
-        st.dataframe([{'Pedido': r['order_number'], 'Situação': ESTADOS.get(r['state'], r['state']),
+        tabela_legivel([{'Pedido': r['order_number'], 'Situação': ESTADOS.get(r['state'], r['state']),
                        'Fiscal': r.get('official_state') or 'Não confirmada', 'Ambiente': 'DEMO',
                        'Frete': r['freight'], 'Contribuinte': r['taxpayer'], 'Registrada em': r['created_at']}
                       for r in linhas], hide_index=True, width='stretch', key='fiscal_solicitacoes')
@@ -163,7 +164,7 @@ def _historico(servico, contexto):
                 if st.button('Reconciliar DEMO' if reconciliar else 'Processar simulação'):
                     _processar(servico, selecionada, reconciliar)
             if contexto.can('fiscal.audit') and st.button('Consultar trilha de auditoria fiscal'):
-                st.dataframe(servico.historico(selecionada), hide_index=True, width='stretch')
+                tabela_legivel(servico.historico(selecionada), hide_index=True, width='stretch')
     colunas = st.columns(2)
     if colunas[0].button('Página anterior de solicitações', disabled=pagina == 0):
         st.session_state['_fiscal_history_page'] = pagina - 1

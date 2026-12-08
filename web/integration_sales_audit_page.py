@@ -12,6 +12,7 @@ from integracoes.account_setup import validar_conta
 from integracoes.gestaoclick import ContratoInvalido, GestaoClickError
 from integracoes.sales_audit import VendaIntegralInvalida, consultar_vendas_integrais
 from web.errors import AppError, AuthenticationError, AuthorizationError
+from web.rotulos import tabela_legivel
 from web.sales_window_recheck_page import guardar_referencia_vendas, revalidar_vendas_controls
 
 _LOJA_STATUS_CONFERIDOS = {
@@ -159,7 +160,7 @@ def sales_audit_controls(servico, carregar_configuracao, conta, loja_id: str) ->
                 f"{len(resumo.produtos_sem_correspondencia)} produto(s) das vendas "
                 "não constam na fotografia desta loja; nenhum deles foi incorporado à demanda."
             )
-            st.dataframe(
+            tabela_legivel(
                 [{"Produto sem correspondência (ID)": x} for x in resumo.produtos_sem_correspondencia[:20]],
                 hide_index=True, width="stretch",
             )
@@ -174,7 +175,7 @@ def sales_audit_controls(servico, carregar_configuracao, conta, loja_id: str) ->
             f"{format(resumo.unidades_fechadas_un, 'f')}. "
             "Este número NÃO é movimentação de estoque nem previsão de demanda válida."
         )
-        st.dataframe(
+        tabela_legivel(
             list(rotular_agrupamento(resumo, foto, loja_id)[:25]),
             hide_index=True, width="stretch",
         )

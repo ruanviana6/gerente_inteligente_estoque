@@ -24,6 +24,7 @@ from web.integration_native_preview_page import native_preview_controls
 from web.integration_returns_probe_page import returns_probe_controls
 from web.integration_sales_audit_page import sales_audit_controls
 from web.operational_review_page import operational_review_controls
+from web.rotulos import tabela_legivel
 
 _ACCOUNT_KEY = "_gestaoclick_account_setup"
 _SOURCE_KEY = "_gestaoclick_registered_source"
@@ -133,7 +134,7 @@ def account_setup_controls(servico, carregar_configuracao):
                                key="gestaoclick_setup_store")
         st.caption("Escolha a loja pelo nome e ID retornados. A ordem da lista não define varejo ou atacado.")
         if conta.situacoes:
-            st.dataframe([{"ID": situacao["id"], "Situação no ERP": situacao["nome"]}
+            tabela_legivel([{"ID": situacao["id"], "Situação no ERP": situacao["nome"]}
                           for situacao in conta.situacoes], hide_index=True, width="stretch")
         else:
             st.warning("Nenhuma situação de venda foi retornada; o mapeamento ainda não pode ser validado.")

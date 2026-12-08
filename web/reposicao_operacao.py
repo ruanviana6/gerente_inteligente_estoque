@@ -17,28 +17,20 @@ from previsao.lote import demanda_no_prazo
 from reposicao.apresentacao import projetar_painel
 from web.alertas_produto import estado_saldo
 from web.quadro_prioridades import quadro_prioridades_reposicao
+from web.rotulos import tabela_legivel
 
 
 def instalar() -> None:
     """Substitui o planejamento publicado pelo fluxo completo de uso diário."""
     import web.pages as pages
 
-    pages.ROTULOS.update({
-        "saida_historico": "Saídas em todo o período disponível",
-        "saida_7d": "Saídas em 7 dias",
-        "ritmo_7d": "Ritmo 7 dias",
-        "saida_28d": "Saídas em 28 dias",
-        "ritmo_28d": "Ritmo 28 dias",
-        "sazonalidade": "Sazonalidade",
-        "periodo_28d": "Período de 28 dias",
-    })
     pages._planejamento_reposicao = _planejamento
 
 
 def _planejamento(servico: Any, contexto: Any) -> None:
     import web.pages as pages
 
-    pages.page_header("Reposição Inteligente", "Prioridades, ritmo de saída e simulação. Nada é enviado ao ERP.")
+    pages.page_header("Reposição Inteligente", "Veja o que repor primeiro, quantas unidades pedir e quando elas podem faltar.")
     if contexto.profile.role == "Master" and contexto.can("integrations.manage"):
         loja_real = pages.escolher_loja_real(servico.auth)
         pages.quadro_reposicao_real_controls(servico, contexto, loja_real)
@@ -151,7 +143,7 @@ def _planejamento(servico: Any, contexto: Any) -> None:
         with st.expander("Por que sugeriu?", expanded=st.session_state.pop("_expandir_sugestao", False)):
             pages._explicar_reposicao(item)
             pages.bloco_previsao(dados, item, referencia, True)
-            st.write(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]])
+            tabela_legivel(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]], hide_index=True)
             if item["requer_revisao"]:
                 st.warning(str(item["aviso_qualidade"]))
     if contexto.can("replenishment.export"):

@@ -19,6 +19,7 @@ from integracoes.fiscal_read_probe import consultar_dados_para_formulario, consu
 from integracoes.gestaoclick import GestaoClickError
 from integracoes.sales_audit import consultar_vendas_integrais
 from web.errors import AppError, AuthenticationError, AuthorizationError
+from web.rotulos import tabela_legivel
 
 
 def fiscal_order_lookup_controls(
@@ -153,7 +154,7 @@ def fiscal_order_lookup_controls(
         st.subheader("Itens da venda para montagem manual")
         colunas = ["Produto", "Unidade", "Quantidade na venda", "Valor de venda informado",
                    "Desconto em valor informado", "Desconto em percentual informado", "Total da linha informado"]
-        st.dataframe(list(itens_montagem), column_order=colunas if incluir_cliente else None,
+        tabela_legivel(list(itens_montagem), column_order=colunas if incluir_cliente else None,
                      hide_index=True, width="stretch")
         st.caption(
             "Use os valores informados pela origem para conferir a montagem. "

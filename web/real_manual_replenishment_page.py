@@ -14,6 +14,7 @@ from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.real_balance_refresh_page import mostrar_saldo_erp_reposicao
 from web.real_catalog_stock_page import consultar_catalogo_real
 from web.real_home_status import consultar_status_real
+from web.rotulos import tabela_legivel
 
 
 def exportar_cenario_manual_csv(previa: PreviaReposicaoReal) -> bytes:
@@ -147,7 +148,7 @@ def reposicao_real_manual_controls(servico, contexto, loja_id: str | None) -> No
                 "Nenhum produto desta fotografia possui nome. O simulador está "
                 "bloqueado até salvar uma fotografia com identificação real."
             )
-            st.dataframe([
+            tabela_legivel([
                 {
                     "Produto (ID)": row["Produto (ID)"],
                     "Código interno": row["Código interno"],

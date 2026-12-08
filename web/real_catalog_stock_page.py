@@ -14,6 +14,7 @@ from integracoes.gestaoclick import ContratoInvalido, GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.real_home_status import selecionar_fonte_real
 from web.real_store_selector import escolher_loja_real
+from web.rotulos import tabela_legivel
 from web.sales_service import access_stamp
 
 
@@ -121,7 +122,7 @@ def real_catalog_controls(servico, contexto):
     """Permite conferir todos os produtos reais no Estoque, sem importar DEMO."""
     if contexto.profile.role != "Master" or not contexto.can("integrations.manage"):
         return
-    st.subheader("Catálogo real · última fotografia do GestãoClick")
+    st.subheader("Produtos e saldos na última consulta ao GestãoClick")
     loja_id = escolher_loja_real(servico.auth)
     if loja_id is None:
         return
@@ -144,11 +145,11 @@ def real_catalog_controls(servico, contexto):
         return
     data = foto["created_at"].astimezone(ZoneInfo("America/Fortaleza"))
     a, b = st.columns(2)
-    a.metric("Produtos na fotografia", len(foto["rows"]))
-    b.metric("Saldo agregado da fotografia", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
-    st.caption(f'Loja {foto["store_id"]} · Última fotografia: {data:%d/%m/%Y %H:%M} (Fortaleza).')
+    a.metric("Produtos consultados", len(foto["rows"]))
+    b.metric("Total em estoque na consulta", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
+    st.caption(f'Loja {foto["store_id"]} · Estoque consultado em {data:%d/%m/%Y %H:%M} (Fortaleza).')
     st.warning(
-        "Esta é a última fotografia gravada no Supabase, NÃO o estoque ao vivo. "
+        "O saldo corresponde à data da consulta indicada acima. "
         "Não subtraia vendas observadas deste saldo nem use a lista para fazer pedidos automaticamente."
     )
     sem_nome = sum(r["Produto"] == "Não informado" for r in foto["rows"])
@@ -176,7 +177,7 @@ def real_catalog_controls(servico, contexto):
             termo in str(r[c]).casefold() for c in
             ("Produto", "Categoria", "Código interno", "Produto (ID)")
         )]
-    st.dataframe(linhas, hide_index=True, width="stretch", key="estoque_catalogo_real_tabela")
+    tabela_legivel(linhas, hide_index=True, width="stretch", key="estoque_catalogo_real_tabela")
     if contexto.can("inventory.export"):
         st.download_button(
             "Exportar catálogo real identificado (CSV)",
