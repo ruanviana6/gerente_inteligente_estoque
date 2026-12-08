@@ -297,7 +297,7 @@ def _estoque(servico: Any, contexto: Any) -> None:
     if st.toggle("Mostrar gráficos do produto", value=False, key="estoque_graficos"):
         _graficos_produto(dados, codigo)
     else:
-        st.caption("Ative os gráficos para consultar as vendas e os snapshots deste produto.")
+        st.caption("Ative os gráficos para consultar as vendas e o histórico de estoque deste produto.")
 
 
 def _graficos_produto(dados: dict, codigo: str) -> None:
@@ -313,7 +313,7 @@ def _graficos_produto(dados: dict, codigo: str) -> None:
     fotos = fotos.loc[fotos["codigo"].eq(codigo)].sort_values("data")
     st.markdown("**Snapshots registrados**")
     if fotos.empty:
-        st.info("Ainda não há snapshots deste produto.")
+        st.info("Ainda não há registros de estoque para este produto.")
     else:
         st.scatter_chart(fotos, x="data", y="estoque", height=240)
     st.caption("Cada ponto é uma observação de estoque. Intervalos sem foto não comprovam disponibilidade; "
@@ -322,7 +322,7 @@ def _graficos_produto(dados: dict, codigo: str) -> None:
 
 def _explicar_reposicao(item: pd.Series) -> None:
     """Mostra a fórmula auditada e seus valores sem criar compra automática."""
-    st.markdown("**Memória do cálculo de reposição**")
+    st.markdown("**Como calculamos a reposição deste produto**")
     st.metric("Sugestão (un.)", int(item["quantidade_sugerida"]) if item["demanda_estimavel"] else "Revisar dados")
     st.write(f"Posição = estoque {int(item['estoque'])} + pendentes {int(item['pedidos_pendentes'])} "
              f"− reservas {int(item['reservas'])} = {int(item['posicao_estoque'])} unidades.")

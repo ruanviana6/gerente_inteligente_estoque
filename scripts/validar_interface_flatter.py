@@ -234,7 +234,7 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
             pagina.get_by_label("Buscar por nome, categoria ou código do produto", exact=True).fill("FT-00002")
             pagina.get_by_label("Buscar por nome, categoria ou código do produto", exact=True).press("Enter")
             aguardar_tela(pagina)
-            pagina.get_by_text("SKU FT-00002", exact=False).wait_for()
+            pagina.get_by_text("Código do produto: FT-00002", exact=False).wait_for()
             graficos = pagina.get_by_label("Mostrar gráficos do produto", exact=True)
             pagina.get_by_text("Mostrar gráficos do produto", exact=True).click()
             expect(graficos).to_be_checked()
