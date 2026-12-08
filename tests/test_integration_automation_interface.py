@@ -114,7 +114,7 @@ def test_ativacao_incompleta_orienta_conferir_conta_sem_gravar(automacao_fictici
     checkbox(state.app, APPROVAL).check()
     botao(state.app, "Ativar atualização automática").click().run()
     assert not state.app.exception
-    assert any("GESTAOCLICK_SOURCE_ID" in item.value for item in state.app.warning)
+    assert "Fonte dos pedidos no Gerente" in rendered(state.app) and "GESTAOCLICK_SOURCE_ID" in rendered(state.app)
     assert not state.auth.calls and not state.app.success
     assert "Configure os UUIDs válidos" not in rendered(state.app)
 

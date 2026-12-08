@@ -30,6 +30,8 @@ ROTULOS = {
     "Saldo na fotografia": "Estoque na data da consulta",
     "Saldo na fotografia (não atual)": "Estoque na data da consulta",
     "Saldo na fotografia (histórico, UN)": "Estoque na data da consulta (unidades)",
+    "Saldo GET (unidade do ERP não conferida)": "Saldo no GestãoClick (unidade a confirmar)",
+    "Vendas fechadas observadas (UN)": "Unidades nos pedidos do período",
     "Situação da fotografia": "Situação do estoque na data da consulta",
     "Código interno (fotografia)": "Código interno do produto",
     "Conferir no ERP": "Conferir no GestãoClick", "Ticket médio (R$)": "Valor médio por pedido (R$)",

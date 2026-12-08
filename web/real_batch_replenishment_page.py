@@ -96,7 +96,7 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
     auth = servico.auth
     acesso = auth.require("integrations.manage")
     stamp = access_stamp(acesso, auth.generation)
-    with st.expander("Conferir todos os produtos — saldo GET e vendas observadas"):
+    with st.expander("Conferir estoque e pedidos de todos os produtos"):
         st.caption(
             "Uma consulta manual por loja, com até 10 páginas do GestãoClick. "
             "Os saldos são do instante da consulta, não um acompanhamento contínuo; "
@@ -121,7 +121,7 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
                 st.warning("Marque a autorização de leitura antes da consulta.")
                 return
             try:
-                with st.spinner("Conferindo o catálogo integral da loja por GET…"):
+                with st.spinner("Consultando os produtos da loja no GestãoClick…"):
                     catalogo, momento = consultar_catalogo_para_quadro(
                         auth, loja_id, autorizado=True,
                     )
@@ -175,7 +175,7 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
                 "A amostra ainda não comprova vendas excluídas, devoluções ou cobertura da API."
             )
         if entrada["observacao_indisponivel"]:
-            st.warning("A consulta da observação falhou. Saldos GET apresentados sem dados de vendas.")
+            st.warning("A consulta da observação falhou. A tabela mostra apenas os saldos do GestãoClick.")
         if quadro.observados_sem_catalogo:
             st.warning(
                 f"{quadro.observados_sem_catalogo} produto(s) observados em vendas não "

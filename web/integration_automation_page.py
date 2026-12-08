@@ -62,6 +62,31 @@ def _failure(error):
                    "Confira a migração de sincronização automática e a disponibilidade do Supabase.")
 
 
+def _mostrar_pendencias(campos):
+    rotulos = {
+        "GESTAOCLICK_BASE_URL": "Endereço da API do GestãoClick",
+        "GESTAOCLICK_ACCESS_TOKEN": "Chave de acesso do GestãoClick",
+        "GESTAOCLICK_SECRET_ACCESS_TOKEN": "Chave secreta do GestãoClick",
+        "GESTAOCLICK_ORGANIZATION_ID": "Empresa vinculada ao Gerente",
+        "GESTAOCLICK_SOURCE_ID": "Fonte dos pedidos no Gerente",
+        "GESTAOCLICK_STORE_ID": "Loja de origem no GestãoClick",
+        "GESTAOCLICK_FIELD_MAP_JSON": "Dados de cada item do pedido, incluindo quantidades e devoluções",
+        "GESTAOCLICK_STATUS_MAP_JSON": "Situações dos pedidos, como em separação, concluído ou cancelado",
+        "GESTAOCLICK_PERIOD_FILTERS_JSON": "Datas de início e fim da consulta de vendas",
+        "GESTAOCLICK_READ_CONTRACT_JSON ou GESTAOCLICK_OPENAPI_JSON": "Regras de leitura dos pedidos na API do GestãoClick",
+    }
+    st.warning("Para importar as vendas, falta configurar:")
+    st.markdown("\n".join(f"- {rotulos[campo]}" for campo in campos))
+    st.caption("Para conferir um pedido, use Conferir lojas e situações da conta e depois Conferir amostra de vendas. "
+               "Para importar o histórico, a integração precisa identificar itens, alterações e devoluções de forma confiável.")
+    with st.expander("Detalhes técnicos para configurar a integração"):
+        for campo in campos:
+            st.write(f"{rotulos[campo]} — `{campo}`")
+        if "GESTAOCLICK_PERIOD_FILTERS_JSON" in campos:
+            st.caption("Filtros de datas documentados pelo GestãoClick, no formato dos Secrets do Streamlit.")
+            st.code("""GESTAOCLICK_PERIOD_FILTERS_JSON = '{"start":"data_inicio","end":"data_fim"}'""", language="toml")
+
+
 def automation_controls(servico, loader):
     """Oferece diagnóstico, aprovação e pausa sem trabalho automático no Streamlit."""
     auth = servico.auth
@@ -75,12 +100,7 @@ def automation_controls(servico, loader):
                 values, context, stamp = _protected_settings(auth, loader)
                 missing = missing_configuration(values)
                 if missing:
-                    st.warning("A conexão não está pronta para importar vendas. Faltam estas configurações:")
-                    st.write("\n".join(f"- `{name}`" for name in missing))
-                    st.caption("Comece por ‘Conferir lojas e situações da conta’ e ‘Conferir amostra de vendas’. "
-                               "A amostra nativa não exige mapas JSON. A importação completa ainda depende "
-                               "da adaptação e validação de itens, devoluções e versões; "
-                               "não preencha campos desconhecidos apenas para ativar o agendamento.")
+                    _mostrar_pendencias(missing)
                 else:
                     _, source, store = validated_scope(values, context.profile.organization_id)
                     contract_fingerprint(values)
@@ -134,7 +154,8 @@ def automation_controls(servico, loader):
                 values, context, stamp = _protected_settings(auth, loader)
                 missing = missing_configuration(values)
                 if missing:
-                    raise ValueError("Para ativar a atualização, complete nos Secrets: " + ", ".join(missing) + ".")
+                    _mostrar_pendencias(missing)
+                    return
                 _, source, store = validated_scope(values, context.profile.organization_id)
                 fingerprint = contract_fingerprint(values)
                 result = _rpc(auth, stamp, "sync_automation_configure", {
