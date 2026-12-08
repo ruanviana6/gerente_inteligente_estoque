@@ -57,7 +57,7 @@ def _historico_real_na_abertura(servico, contexto):
                 if zerados and contexto.can("inventory.view"):
                     st.subheader("Produtos sem estoque na última consulta")
                     tabela_legivel(pd.DataFrame(zerados)[["Produto", "Produto (ID)", "Saldo na fotografia (não atual)"]],
-                                   hide_index=True, width="stretch")
+                                   hide_index=True, width="stretch", key=f"estoque_zerado_{fonte}_{loja_id}")
             else:
                 st.info(f"Loja {loja_id}: consulte o saldo pela aba Estoque.")
         except (AuthenticationError, AuthorizationError):

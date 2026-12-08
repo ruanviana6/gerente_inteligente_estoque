@@ -80,13 +80,14 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
     linhas = []
     for item in salvo["produtos"]:
         produto = saldos.get(item["id"], {})
-        linhas.append({"Código no GestãoClick": item["id"], "Produto": produto.get("Produto", "Nome indisponível"),
+        linhas.append({"Produto": produto.get("Produto", "Nome indisponível"),
                        "Em separação (unidades)": float(item["separacao"]) if item["separacao"] is not None else None,
                        "Em andamento (unidades)": float(item["andamento"]) if item["andamento"] is not None else None,
-                       "Estoque na data da consulta": produto.get("Saldo na fotografia (não atual)")})
+                       "Estoque na data da consulta": produto.get("Saldo na fotografia (não atual)"),
+                       "Código no GestãoClick": item["id"]})
     if linhas:
         linhas.sort(key=lambda r: (-(r["Em separação (unidades)"] or 0), -(r["Em andamento (unidades)"] or 0), r["Produto"]))
-        tabela_legivel(linhas, hide_index=True, width="stretch")
+        tabela_legivel(linhas, hide_index=True, width="stretch", key=f"tabela_pedidos_{fonte}_{loja}")
         st.caption("Quantidade em branco indica item com unidade a conferir. O saldo vem da consulta de estoque indicada abaixo.")
     else:
         st.info("Nenhum item de pedido em separação ou em andamento foi encontrado nesse período.")
