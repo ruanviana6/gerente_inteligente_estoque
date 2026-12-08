@@ -8,8 +8,9 @@ import streamlit as st
 from integracoes.gestaoclick import GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import secao_atencao_hoje
+from web.pedidos_abertos import painel_pedidos_abertos
 from web.real_catalog_stock_page import consultar_catalogo_real
-from web.real_home_status import consultar_fontes_reais, consultar_status_real
+from web.real_home_status import consultar_fontes_reais
 from web.rotulos import tabela_legivel
 from web.theme import metric_card, page_header, surface
 
@@ -41,97 +42,29 @@ def _historico_real_na_abertura(servico, contexto):
     except (AppError, GestaoClickError):
         st.warning("Não foi possível conferir as fontes autorizadas.")
         return
-    for _, loja_id in fontes:
-        _observacao_da_loja(servico, contexto, loja_id)
-
-
-def _observacao_da_loja(servico, contexto, loja_id):
-    """Exibe cada loja autorizada separadamente, inclusive quando só há catálogo."""
-
-    try:
-        dados = consultar_status_real(servico.auth, loja_id)
-    except (AuthenticationError, AuthorizationError):
-        raise
-    except (AppError, GestaoClickError, ValueError, TypeError):
-        st.warning(
-            "A última coleta real não pôde ser conferida neste momento. "
-            "Consulte Administração → Integrações para revisar a fonte."
-        )
-        return
-    if dados is None:
-        # Uma loja pode ter catálogo real sem histórico de vendas consolidado.
-        # Mostrar a fotografia NÃO significa transformar seus saldos em atuais.
+    for fonte, loja_id in fontes:
         try:
             foto = consultar_catalogo_real(servico.auth, loja_id)
+            if contexto.can("inventory.view"):
+                painel_pedidos_abertos(servico, contexto, fonte, loja_id, foto)
+            if foto:
+                horario = foto["created_at"].astimezone(ZoneInfo("America/Fortaleza"))
+                st.caption(f'Estoque da loja {loja_id} consultado em {horario:%d/%m/%Y às %H:%M} (Fortaleza).')
+                a, b = st.columns(2)
+                a.metric("Produtos consultados", len(foto["rows"]))
+                b.metric("Total em estoque na consulta", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
+                zerados = [r for r in foto["rows"] if r["Saldo na fotografia (não atual)"] == 0]
+                if zerados and contexto.can("inventory.view"):
+                    st.subheader("Produtos sem estoque na última consulta")
+                    tabela_legivel(pd.DataFrame(zerados)[["Produto", "Produto (ID)", "Saldo na fotografia (não atual)"]],
+                                   hide_index=True, width="stretch", key=f"estoque_zerado_{fonte}_{loja_id}")
+            else:
+                st.info(f"Loja {loja_id}: consulte o saldo pela aba Estoque.")
         except (AuthenticationError, AuthorizationError):
             raise
-        except (AppError, GestaoClickError, ValueError, TypeError):
-            st.warning("Não foi possível consultar a fotografia desta loja no Supabase.")
-            return
-        if foto is None:
-            st.info(
-                f"Loja {loja_id}: ainda sem fotografia de estoque ou observação "
-                "de demanda registrada. Faça a primeira conferência na aba Estoque."
-            )
-            return
-        st.subheader("Estoque na última consulta ao GestãoClick")
-        a, b = st.columns(2)
-        a.metric("Produtos consultados", len(foto["rows"]))
-        b.metric("Total em estoque na consulta", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
-        horario = foto["created_at"].astimezone(ZoneInfo("America/Fortaleza"))
-        st.caption(f'Loja {loja_id} · Estoque consultado em {horario:%d/%m/%Y %H:%M} (Fortaleza).')
-        st.warning(
-            "Saldo HISTÓRICO, não atual. Ainda não há observação comercial "
-            "reconciliada para esta loja; não é seguro calcular reposição."
-        )
-        zerados = [row for row in foto["rows"] if row["Saldo na fotografia (não atual)"] == 0]
-        if zerados and contexto.can("inventory.view"):
-            st.subheader("Produtos sem estoque na última consulta")
-            tabela_legivel(pd.DataFrame(zerados)[["Produto", "Produto (ID)", "Saldo na fotografia (não atual)"]],
-                         hide_index=True, width="stretch")
-        faltam = sum(row["Produto"] == "Não informado" for row in foto["rows"])
-        if faltam:
-            st.info(
-                f"{faltam} produtos ainda não possuem nome nesta fotografia. "
-                "Atualize o catálogo pela aba Estoque para carregar os rótulos reais."
-            )
-        return
-    st.subheader("Pedidos e estoque · última consulta salva")
-    a, b, c = st.columns(3)
-    a.metric("Pedidos considerados no período", dados.closed_documents)
-    b.metric("Unidades nos pedidos do período", f"{dados.total_observed_un:,.0f}".replace(",", "."))
-    c.metric("Produtos contados em unidades", dados.product_count)
-    observado = dados.observed_at.astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
-    estoque = dados.stock_snapshot_at.astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
-    st.caption(
-        f"Loja {dados.store_id} · Vendas observadas de "
-        f"{dados.period_start:%d/%m/%Y} a {dados.period_end:%d/%m/%Y} · "
-        f"Pedidos consultados em {observado} · Estoque consultado em {estoque} (Fortaleza). "
-        "A contagem inclui itens em unidades de pedidos em separação ou concretizados."
-    )
-    if contexto.can("inventory.view"):
-        priorizadas = sorted(dados.rows, key=lambda r: (r.stock_snapshot is None,
-                             r.stock_snapshot != 0, -r.observed_un, r.product_id))
-        st.subheader("Produtos para conferir agora")
-        tabela_legivel([{"Produto": r.product_name or r.product_id, "Unidades nos pedidos do período": float(r.observed_un),
-                       "Estoque na data da consulta": float(r.stock_snapshot) if r.stock_snapshot is not None else None,
-                       "Ação": ("Conferir saldo e prazo de reposição" if r.stock_snapshot == 0
-                                else "Verificar saldo" if r.stock_snapshot is None else "Acompanhar saídas")}
-                      for r in priorizadas[:20]], hide_index=True, width="stretch")
-    zerados = sum(row.stock_snapshot == 0 for row in dados.rows)
-    baixos = sum(
-        row.stock_snapshot is not None and 0 < row.stock_snapshot <= 10
-        for row in dados.rows
-    )
-    st.caption(
-        f"Na data da consulta, {zerados} produtos observados tinham saldo zero "
-        f"e {baixos} tinham entre 1 e 10 unidades. Confira no ERP antes de agir."
-    )
-    st.warning(
-        "Os saldos mostram a quantidade registrada na data indicada. "
-        "Esses números NÃO são vendas consolidadas nem cálculo de reposição. "
-        "Atualize os dados pela Administração antes de tomar decisões."
-    )
+        except (AppError, GestaoClickError, ValueError) as erro:
+            st.warning(str(erro) if isinstance(erro, GestaoClickError) else "Não foi possível consultar os dados da loja.")
+
 
 
 def visao_geral(servico, contexto):

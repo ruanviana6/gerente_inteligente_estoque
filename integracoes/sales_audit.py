@@ -75,13 +75,16 @@ class AuditoriaVendas:
     source_updated_at_verified: bool = field(default=False, init=False)
 
 
+def _pertence_a_loja(row, loja, nomes_lojas):
+    if "loja_id" in row:
+        return str(row["loja_id"]) == loja["id"]
+    return nomes_lojas.count(loja["nome"]) == 1 and row.get("nome_loja") == loja["nome"]
+
+
 def _acumular_ticket(totais, row, loja, nomes_lojas, situacao):
     if situacao.strip().casefold() != "concretizada":
         return
-    if "loja_id" in row:
-        pertence = str(row["loja_id"]) == loja["id"]
-    else:
-        pertence = nomes_lojas.count(loja["nome"]) == 1 and row.get("nome_loja") == loja["nome"]
+    pertence = _pertence_a_loja(row, loja, nomes_lojas)
     cliente, valor = row.get("cliente_id"), row.get("valor_total")
     if (not pertence or not isinstance(cliente, str) or not re.fullmatch(r"[0-9]{1,20}", cliente)
             or not isinstance(valor, str) or not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,8})?", valor)):
@@ -102,6 +105,7 @@ def consultar_vendas_integrais(
     *,
     autorizado: bool,
     incluir_ticket: bool = False,
+    conferir_loja: bool = False,
     transporte: TransporteConsulta | None = None,
 ) -> AuditoriaVendas:
     """Consulta até 10 páginas; retorna tudo ou falha sem persistir resultados.
@@ -188,6 +192,8 @@ def consultar_vendas_integrais(
             # Conferir TODOS os documentos antes de devolver qualquer parcial.
             for row in rows:
                 doc = _documento(row, inicio, fim, situacoes)
+                if conferir_loja and not _pertence_a_loja(row, loja, lojas):
+                    raise ContratoInvalido("A resposta contém uma venda cuja loja não pôde ser confirmada.")
                 if doc.id in vistos:
                     raise VendaIntegralInvalida("DUPLICIDADE")
                 if incluir_ticket:

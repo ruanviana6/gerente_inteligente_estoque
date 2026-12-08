@@ -276,3 +276,27 @@ def test_ticket_usa_total_por_pedido_e_nao_mistura_lojas():
     assert totais["5"][:2] == (Decimal("50.00"), 2)
     with pytest.raises(ContratoInvalido):
         _acumular_ticket(totais, venda | {"loja_id": "2"}, loja, [], "Concretizada")
+
+
+def test_pedidos_abertos_por_situacao():
+    from web.pedidos_abertos import quantidades_abertas
+
+    estados = [{"id": str(i), "nome": nome} for i, nome in enumerate(
+        ("Em separação", "Em andamento", "Concretizada", "Cancelada"))]
+
+    def pedido(status, quantidade, unidade="UN"):
+        item = ItemPreviaVenda("01", None, Decimal(quantidade), unidade)
+        return DocumentoPreviaVenda("1", "P1", INICIO, str(status), (item,))
+
+    pedidos = [pedido(0, "1.5"), pedido(0, "2"), pedido(1, "7"), pedido(2, "19"), pedido(3, "4")]
+    assert quantidades_abertas(pedidos, estados) == [{"id": "01", "separacao": "3.5", "andamento": "7"}]
+    assert quantidades_abertas([*pedidos, pedido(1, "1", "CX")], estados)[0]["andamento"] is None
+    assert quantidades_abertas([pedido(2, "19")], estados) == []
+    with pytest.raises(ContratoInvalido):
+        quantidades_abertas(pedidos, estados + [estados[0]])
+
+
+def test_pedidos_abertos_recusam_loja_desconhecida(auth, configuracao, conta):
+    with pytest.raises(ContratoInvalido, match="loja"):
+        consultar_vendas_integrais(auth, lambda: configuracao, conta, "001", INICIO, FIM,
+                                    autorizado=True, conferir_loja=True, transporte=TransporteFicticio(pagina(1, 1)))
