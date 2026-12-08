@@ -311,7 +311,7 @@ def _graficos_produto(dados: dict, codigo: str) -> None:
         st.bar_chart(historico, height=240)
     fotos = dados["snapshots"]
     fotos = fotos.loc[fotos["codigo"].eq(codigo)].sort_values("data")
-    st.markdown("**Snapshots registrados**")
+    st.markdown("**Histórico de saldos de estoque**")
     if fotos.empty:
         st.info("Ainda não há registros de estoque para este produto.")
     else:

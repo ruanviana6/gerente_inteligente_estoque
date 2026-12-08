@@ -238,7 +238,7 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
             graficos = pagina.get_by_label("Mostrar gráficos do produto", exact=True)
             pagina.get_by_text("Mostrar gráficos do produto", exact=True).click()
             expect(graficos).to_be_checked()
-            pagina.get_by_text("Snapshots registrados", exact=True).wait_for()
+            pagina.get_by_text("Histórico de saldos de estoque", exact=True).wait_for()
             aguardar_tela(pagina)
             pagina.get_by_role("heading", name="Produto fictício 0002", exact=True).scroll_into_view_if_needed()
             resultados["telas"][f"estoque-detalhe-{largura}"] = verificar_layout(

@@ -181,7 +181,7 @@ def visao_geral(servico, contexto):
     comercial = dados.get('commercial') or {}
     caixas = reposicao.get('boxes')
     cards = [
-        ('Produtos sem estoque', estoque['stockouts'], 'Saldo informado igual a zero', 'danger'),
+        ('Sem estoque e com demanda', estoque['stockouts'], 'Saldo zero e demanda média acima de zero', 'danger'),
         ('Risco antes da chegada', estoque['risk'], 'Prazo da indústria e demanda elegível', 'warning'),
         ('Próxima solicitação', f'{caixas} caixas' if caixas is not None else 'Revisar dados',
          'Solicitar até ' + (reposicao.get('next_request') or 'data não estimada'), 'brand'),
