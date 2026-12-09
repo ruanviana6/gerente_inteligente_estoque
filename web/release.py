@@ -1,3 +1,3 @@
 """Identificador público da versão, sem dados ou configurações da aplicação."""
 
-RELEASE = "flatter-pedidos-abertos-20261207.2"
+RELEASE = "flatter-quadro-unico-20261208.1"

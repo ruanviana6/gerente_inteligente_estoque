@@ -82,3 +82,11 @@ lote roda fora da navegação com `scripts/avaliar_previsoes.py`.
 
 **Compra pendente** não é mercadoria recebida: entra na posição para não pedir em duplicidade, mas não conta
 como entrega na checagem de risco. A decisão de compra é sempre do gestor; nada é enviado ao ERP.
+
+## Quadro único de reposição
+
+A Reposição Inteligente abre no quadro de urgência (`render_quadro_urgencia`): produtos com necessidade
+líquida positiva no ciclo, com quantidade, caixas, solicitar até, motivo e conciliação com a sugestão do
+Estoque (alvo menos posição). Sem regra de caixa, a quantidade fica em unidades e pede o cadastro. Itens
+sem cálculo ficam fora dos totais. Prazo e unidades por caixa editam-se em lote (até 50), com a mesma
+validação do cadastro individual. O quadro antigo de abas não é mais desenhado nesta tela.
