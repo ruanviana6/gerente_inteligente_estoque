@@ -82,3 +82,19 @@ lote roda fora da navegação com `scripts/avaliar_previsoes.py`.
 
 **Compra pendente** não é mercadoria recebida: entra na posição para não pedir em duplicidade, mas não conta
 como entrega na checagem de risco. A decisão de compra é sempre do gestor; nada é enviado ao ERP.
+
+## Quadro geral de reposição (dez/2026)
+
+A Reposição Inteligente abre com o **quadro geral**: só os produtos com necessidade líquida positiva no ciclo,
+ordenados por urgência (ruptura antes da chegada, prazo de pedido vencido, pedir no prazo, planejar), com saldo,
+cobertura, prazo, demanda até a chegada, quantidade, caixas, datas e motivo. Nenhum produto precisa ser selecionado.
+
+- **Quantidade** = unidades arredondadas por caixa, lote mínimo e múltiplo quando há regra; sem unidades por caixa,
+  aparece a necessidade em unidades, marcada para cadastrar a caixa. Nunca se supõe conversão.
+- **Itens sem cálculo** (sem histórico ou disponibilidade incerta) ficam fora do quadro e dos totais, com o motivo.
+  Produtos com histórico curto só entram depois da confirmação de estimativa incerta, marcados como tal.
+- **Conciliação:** a sugestão do Estoque (alvo menos posição) e a quantidade do quadro (projeção do consumo até a
+  chegada, só recebimentos confirmados, arredondada por caixa) são cálculos diferentes; cada item mostra os dois.
+- **Regras em lote:** prazo e unidades por caixa dos itens do quadro são editados em tabela (até 50 por vez) com a
+  mesma validação do cadastro individual. Mudar o prazo preserva segurança e cobertura-alvo; mudar a caixa preserva
+  lote mínimo, múltiplo e máximo vigentes. Exige permissão de editar parâmetros. Nada é enviado ao ERP.

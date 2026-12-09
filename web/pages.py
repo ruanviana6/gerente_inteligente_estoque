@@ -23,6 +23,7 @@ from web.downloads import csv_export
 from web.errors import AuthorizationError
 from web.gestor_ui import bloco_previsao, etiquetas_saldo, render_atualidade
 from web.insights import gerar_insights
+from web.quadro_geral_ui import render_quadro_geral
 from web.real_batch_replenishment_page import quadro_reposicao_real_controls
 from web.real_catalog_stock_page import real_catalog_controls
 from web.real_manual_replenishment_page import reposicao_real_manual_controls
@@ -81,6 +82,7 @@ ROTULOS = {
     "quantidade": "Quantidade (un.)", "observacao": "Observação",
     "previsao_30": "Demanda em 30 dias", "demanda_prazo": "Demanda até a chegada (un.)", "caixas": "Caixas sugeridas", "unidades": "Unidades sugeridas",
     "solicitar_ate": "Solicitar até", "chegada": "Chegada estimada",
+    "urgencia": "Prioridade", "motivo": "Motivo",
 }
 TONS_STATUS = {"Ruptura": "danger", "Crítico": "danger", "Baixo": "warning",
                "Excesso": "warning", "Parado": "info", "Saudável": "success"}
@@ -416,6 +418,7 @@ def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
     with colunas[2]:
         metric_card("Itens com risco", int(projecao["risco"].sum()), key="flatter_risco_ciclo", tone="warning", width="stretch")
     st.caption("A referência de caixas não é um limite de capacidade. Pendências sem data confirmada não entram na projeção.")
+    render_quadro_geral(servico, contexto, dados, vista, projecao, regras, referencia, ciclo, aceitar)
     tabela = projecao.copy()
     for campo in ("previsao_30", "caixas", "unidades", "solicitar_ate"):
         tabela[campo] = tabela[campo].map(lambda valor: "Não calculável" if pd.isna(valor) else str(valor))
@@ -427,11 +430,12 @@ def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
                       "solicitar_ate", "observacao"]
     if contexto.can("trends.view"):
         colunas_tabela.insert(4, "tendencia")
-    _tabela(tabela, colunas_tabela, key="reposicao_tabela")
+    with st.expander("Todos os produtos do ciclo (inclui os sem necessidade de reposição)"):
+        _tabela(tabela, colunas_tabela, key="reposicao_tabela")
     if not projecao.empty:
         opcoes = vista.set_index("codigo")["nome"].to_dict()
         _produto_em_foco(opcoes, "reposicao_produto")
-        codigo = st.selectbox("Produto para conferir a sugestão", list(opcoes),
+        codigo = st.selectbox("Conferir a sugestão de outro produto", list(opcoes),
                               format_func=lambda sku: f"{sku} · {opcoes[sku]}", key="reposicao_produto")
         item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
         etiquetas_saldo(*estado_saldo(item["estoque"], referencia, hoje_local().date()))
