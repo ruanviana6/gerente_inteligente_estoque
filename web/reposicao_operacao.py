@@ -16,7 +16,6 @@ from dados import hoje_local
 from previsao.lote import demanda_no_prazo
 from reposicao.apresentacao import projetar_painel
 from web.alertas_produto import estado_saldo
-from web.quadro_prioridades import quadro_prioridades_reposicao
 from web.rotulos import tabela_legivel
 
 
@@ -52,40 +51,13 @@ def _planejamento(servico: Any, contexto: Any) -> None:
     except (KeyError, ValueError, TypeError):
         st.warning("A data do estoque não está disponível. Atualize os dados antes de simular.")
         return
-    quadro_prioridades_reposicao(
-        vista, referencia, hoje_local().date(), mostrar_quantidade=True,
-    )
-    vendas = dados.get("sales")
-    ritmo = resumir_ritmo(
-        vendas if isinstance(vendas, pd.DataFrame) else pd.DataFrame(columns=["codigo", "data", "quantidade"]),
-        dados["panel"]["codigo"].astype(str).tolist(),
-        referencia,
-    )
-    foco = dados["panel"].loc[
-        dados["panel"]["quantidade_sugerida"].gt(0)
-        | dados["panel"]["risco_prazo"].astype(bool)
-        | dados["panel"]["status"].eq("Ruptura"),
-        "codigo",
-    ].astype(str)
-    amostra = ritmo.loc[ritmo["codigo"].isin(set(foco))] if not ritmo.empty else ritmo
-    st.markdown("**Ritmo de saídas (histórico já sincronizado)**")
+    st.markdown("**O que repor neste ciclo**")
     meta = dados.get("metadata") or {}
     st.caption(
         f"Saldo de {referencia:%d/%m/%Y}. Vendas do lote: "
         f"{meta.get('period_start', 'início não informado')} a {meta.get('period_end', 'fim não informado')}. "
-        "A tela não chama o GestãoClick de novo: usa o que a sincronização autorizada já gravou. "
-        "Sazonalidade só compara o mês quando existem dois anos anteriores do mesmo mês."
+        "Origem: sincronização autorizada, só leitura. A tela não grava compra, estoque nem nota."
     )
-    if amostra.empty:
-        st.info("Nenhum produto em reposição, risco ou ruptura para medir o ritmo neste lote.")
-    else:
-        pages._tabela(
-            amostra,
-            ["codigo", "saida_historico", "saida_7d", "ritmo_7d", "saida_28d", "ritmo_28d", "sazonalidade", "periodo_28d"],
-            key="ritmo_saidas",
-        )
-    st.divider()
-    st.markdown("**Simulação do ciclo e projeção de caixas**")
     regras = servico.replenishment_rules(hoje_local().date())
     if referencia < hoje_local().date():
         st.warning("A simulação usa um estoque de data anterior. Atualize o saldo antes de solicitar à indústria.")
@@ -115,6 +87,27 @@ def _planejamento(servico: Any, contexto: Any) -> None:
             "Itens com risco", int(projecao["risco"].sum()), key="flatter_risco_ciclo", tone="warning", width="stretch",
         )
     st.caption("A referência de caixas não é um limite de capacidade. Pendências sem data confirmada não entram na projeção.")
+    from web.quadro_geral_ui import render_quadro_urgencia
+    render_quadro_urgencia(servico, contexto, dados, vista, projecao, regras, referencia, ciclo, aceitar)
+    vendas = dados.get("sales")
+    ritmo = resumir_ritmo(
+        vendas if isinstance(vendas, pd.DataFrame) else pd.DataFrame(columns=["codigo", "data", "quantidade"]),
+        vista["codigo"].astype(str).tolist(),
+        referencia,
+    )
+    with st.expander("Ritmo de saídas do histórico já sincronizado"):
+        st.caption(
+            "Compara os últimos 7 e 28 dias com a janela anterior. "
+            "Sazonalidade só é declarada com dois anos do mesmo mês. Não é consulta nova ao GestãoClick."
+        )
+        if ritmo.empty:
+            st.info("Não há saídas neste lote para medir ritmo.")
+        else:
+            pages._tabela(
+                ritmo,
+                ["codigo", "saida_historico", "saida_7d", "ritmo_7d", "saida_28d", "ritmo_28d", "sazonalidade", "periodo_28d"],
+                key="ritmo_saidas",
+            )
     tabela = projecao.copy()
     for campo in ("previsao_30", "caixas", "unidades", "solicitar_ate"):
         tabela[campo] = tabela[campo].map(lambda valor: "Não calculável" if pd.isna(valor) else str(valor))
@@ -128,7 +121,8 @@ def _planejamento(servico: Any, contexto: Any) -> None:
     ]
     if contexto.can("trends.view"):
         colunas_tabela.insert(4, "tendencia")
-    pages._tabela(tabela, colunas_tabela, key="reposicao_tabela")
+    with st.expander("Todos os produtos do ciclo (inclui os sem necessidade de reposição)"):
+        pages._tabela(tabela, colunas_tabela, key="reposicao_tabela")
     if not projecao.empty:
         opcoes = vista.set_index("codigo")["nome"].to_dict()
         pages._produto_em_foco(opcoes, "reposicao_produto")
