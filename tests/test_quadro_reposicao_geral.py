@@ -5,7 +5,14 @@ import pandas as pd
 import pytest
 
 from reposicao.apresentacao import projetar_painel
-from reposicao.quadro import fora_por_confirmacao, itens_sem_calculo, montar_quadro, passos, resumo_quadro
+from reposicao.quadro import (
+    fora_por_confirmacao,
+    itens_sem_calculo,
+    montar_quadro,
+    passos,
+    resumo_do_dia,
+    resumo_quadro,
+)
 from reposicao.regras_lote import LIMITE_ALTERACOES, alteracoes, tabela_regras
 
 REF = date(2026, 12, 1)
@@ -139,5 +146,20 @@ def test_itens_que_exigem_aceite_ficam_fora_ate_confirmar_e_entram_marcados():
     com_aceite = projetar_painel(painel, {"rules": []}, REF, 30, 0, True)
     q = montar_quadro(com_aceite, painel, REF)
     assert q["codigo"].tolist() == ["CURTO"] and q.at[0, "quantidade"] == 40
-    assert "aceita por você" in q.at[0, "motivo"]
+    assert "Estimativa incerta" in q.at[0, "motivo"]
     assert fora_por_confirmacao(com_aceite, painel) == 0
+
+
+def test_resumo_do_dia_usa_so_numeros_do_quadro(cenario):
+    _, _, projecao, quadro = cenario
+    frases = resumo_do_dia(quadro, resumo_quadro(quadro, projecao))
+    assert frases[0] == "1 produto pode acabar antes de a entrega chegar. Esses vêm primeiro."
+    assert "avalie pedir 356 unidades (29 caixas) em 3 produto(s)" in frases[1]
+    assert frases[2] == "Comece por: Produto RUPT, Produto VENCIDO, Produto SEMCAIXA."
+    assert "1 item(ns) estão em unidades porque falta cadastrar as unidades por caixa." in frases[3]
+
+
+def test_resumo_do_dia_sem_necessidade_nao_inventa_urgencia():
+    vazio = pd.DataFrame(columns=["nome"])
+    assert resumo_do_dia(vazio, {"em_risco": 0, "unidades": 0, "caixas": 0, "itens": 0, "sem_embalagem": 0})[0].startswith(
+        "Nenhum produto precisa de reposição agora")

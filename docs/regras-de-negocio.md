@@ -90,3 +90,8 @@ líquida positiva no ciclo, com quantidade, caixas, solicitar até, motivo e con
 Estoque (alvo menos posição). Sem regra de caixa, a quantidade fica em unidades e pede o cadastro. Itens
 sem cálculo ficam fora dos totais. Prazo e unidades por caixa editam-se em lote (até 50), com a mesma
 validação do cadastro individual. O quadro antigo de abas não é mais desenhado nesta tela.
+
+**Simplicidade de uso (dez/2026).** A Reposição abre com "O que fazer hoje" (frases curtas calculadas só com os
+números do quadro). Ciclo e "quando pedir" ficam recolhidos com padrão sensato (ciclo principal, pedir hoje). O ritmo de
+saídas é calculado só para os até 60 produtos em atenção e guardado na sessão enquanto o lote não muda; antes, rodava para
+o catálogo inteiro e levava segundos.

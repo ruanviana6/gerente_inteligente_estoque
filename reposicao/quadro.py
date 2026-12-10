@@ -59,7 +59,7 @@ def montar_quadro(projecao: pd.DataFrame, painel: pd.DataFrame, hoje: date) -> p
     base["urgencia_rank"] = base.apply(lambda linha: _urgencia(linha, hoje), axis=1)
     base["urgencia"] = base["urgencia_rank"].map(URGENCIAS)
     base["motivo"] = [_motivo(linha, linha["urgencia_rank"]) + (
-        " Estimativa com histórico curto ou disponibilidade incerta, aceita por você." if bool(linha["requer_revisao"]) else "")
+        " Estimativa incerta: histórico curto ou disponibilidade incerta; confira antes de pedir." if bool(linha["requer_revisao"]) else "")
         for _, linha in base.iterrows()]
     ordenado = base.sort_values(["urgencia_rank", "cobertura_dias", "nome"], na_position="last")
     return ordenado[COLUNAS_QUADRO].reset_index(drop=True)
@@ -124,3 +124,26 @@ def fora_por_confirmacao(projecao: pd.DataFrame, painel: pd.DataFrame) -> int:
     candidatos = p.loc[p.index.intersection(sem_calculo)]
     return int((candidatos["demanda_estimavel"].astype(bool) & ~candidatos["sem_historico_vendas"].astype(bool)
                 & candidatos["requer_revisao"].astype(bool)).sum())
+
+
+def resumo_do_dia(quadro: pd.DataFrame, resumo: dict[str, int]) -> list[str]:
+    """Frases curtas, em linguagem simples, com o que fazer hoje. Vazio quando não há o que dizer.
+
+    Só usa números do próprio quadro: nada é estimado aqui. Os três primeiros nomes servem
+    de ponto de partida; a ordem é a de urgência do quadro.
+    """
+    if quadro.empty:
+        return ["Nenhum produto precisa de reposição agora, entre os que têm dados para calcular."]
+    linhas = []
+    if resumo["em_risco"]:
+        palavra = "produto pode" if resumo["em_risco"] == 1 else "produtos podem"
+        linhas.append(f"{resumo['em_risco']} {palavra} acabar antes de a entrega chegar. Esses vêm primeiro.")
+    pedido = f"{resumo['unidades']} unidades"
+    if resumo["caixas"]:
+        pedido += f" ({resumo['caixas']} caixas)"
+    linhas.append(f"Para cobrir o ciclo, avalie pedir {pedido} em {resumo['itens']} produto(s).")
+    nomes = [str(n) for n in quadro["nome"].head(3)]
+    linhas.append("Comece por: " + ", ".join(nomes) + ".")
+    if resumo["sem_embalagem"]:
+        linhas.append(f"{resumo['sem_embalagem']} item(ns) estão em unidades porque falta cadastrar as unidades por caixa.")
+    return linhas
