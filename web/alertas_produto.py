@@ -19,26 +19,48 @@ IDADE_MAXIMA_SALDO_DIAS = 2
 INDICADORES = {
     "ruptura": "Em ruptura (saldo zero com demanda)",
     "risco": "Pode acabar antes da entrega",
+    "baixo": "Estoque baixo (saldo cobre poucos dias)",
     "reposicao": "Com quantidade sugerida",
     "excesso": "Parado ou em excesso",
     "revisao": "Dados a revisar",
 }
+DIAS_ESTOQUE_BAIXO_PADRAO = 7
 
 
-def selecionar_indicador(painel: pd.DataFrame, nome: str) -> pd.DataFrame:
+def selecionar_indicador(painel: pd.DataFrame, nome: str, dias_baixo: int = DIAS_ESTOQUE_BAIXO_PADRAO) -> pd.DataFrame:
     """Subconjunto de produtos que compõe o indicador, com as mesmas regras do resumo."""
     if nome not in INDICADORES:
         raise ValueError(f"Indicador desconhecido: {nome}")
+    _validar_dias_baixo(dias_baixo)
     if painel.empty:
         return painel
-    mascara = {
-        "ruptura": painel["status"].eq("Ruptura"),
-        "risco": painel["risco_prazo"].astype(bool),
-        "reposicao": painel["quantidade_sugerida"].gt(0),
-        "excesso": painel["status"].isin(["Parado", "Excesso"]),
-        "revisao": painel["requer_revisao"].astype(bool),
-    }[nome]
+    if nome == "baixo":
+        mascara = _mascara_estoque_baixo(painel, dias_baixo)
+    else:
+        mascara = {
+            "ruptura": painel["status"].eq("Ruptura"),
+            "risco": painel["risco_prazo"].astype(bool),
+            "reposicao": painel["quantidade_sugerida"].gt(0),
+            "excesso": painel["status"].isin(["Parado", "Excesso"]),
+            "revisao": painel["requer_revisao"].astype(bool),
+        }[nome]
     return painel.loc[mascara]
+
+
+def _validar_dias_baixo(dias: int) -> None:
+    if isinstance(dias, bool) or not isinstance(dias, int) or not 1 <= dias <= 90:
+        raise ValueError("O aviso de estoque baixo usa de 1 a 90 dias.")
+
+
+def _mascara_estoque_baixo(painel: pd.DataFrame, dias: int) -> pd.Series:
+    """Saldo conhecido que ainda cobre mais que o prazo, mas menos que o aviso definido."""
+    media = painel["venda_media_diaria"].astype(float)
+    reservas = painel["reservas"].fillna(0).astype(float) if "reservas" in painel else 0
+    cobertura = (painel["estoque"].astype(float) - reservas) / media.where(media > 0)
+    return (painel["demanda_estimavel"].astype(bool) & painel["estoque"].notna() & painel["estoque"].astype(float).gt(0)
+            & ~painel["risco_prazo"].astype(bool) & ~painel["status"].eq("Ruptura")
+            & ~painel["status"].isin(["Excesso", "Parado"])
+            & cobertura.notna() & cobertura.le(dias))
 
 
 @dataclass(frozen=True)
@@ -83,16 +105,20 @@ def estado_saldo(estoque: object, data_saldo: date | None, hoje: date) -> tuple[
 def gerar_alertas(
     painel: pd.DataFrame, data_saldo: date | None, hoje: date,
     janela_dias: int = 30, limite: int = 10, mostrar_quantidade: bool = True,
+    dias_estoque_baixo: int | None = None,
 ) -> list[AlertaProduto]:
     """Poucos alertas relevantes, do mais urgente ao menos, com evidência numérica.
 
     A cobertura usada na explicação é líquida de reservas, a mesma base do
     indicador ``risco_prazo`` do motor, para texto e indicador concordarem.
     Sem permissão de reposição (``mostrar_quantidade=False``) nenhuma quantidade
-    sugerida aparece no texto.
+    sugerida aparece no texto. ``dias_estoque_baixo`` inclui quem ainda cobre
+    mais que o prazo do fornecedor, mas menos que o limite escolhido.
     """
     if painel.empty:
         return []
+    if dias_estoque_baixo is not None:
+        _validar_dias_baixo(dias_estoque_baixo)
     periodo = ""
     if data_saldo is not None:
         inicio = data_saldo - timedelta(days=janela_dias - 1)
@@ -136,6 +162,14 @@ def gerar_alertas(
                 str(linha.codigo), nome, loja, "risco", 1, estado, velho, data_saldo, cobertura, prazo,
                 f"O saldo de {_num(float(estoque), 0)} un. em {saldo_txt} (reservas: {reservas}) cobre "
                 f"{_dias(cobertura)} e o fornecedor leva {prazo} dias para entregar. {base}{aviso_velho}",
+                periodo, acao_compra))
+        elif (dias_estoque_baixo is not None and cobertura is not None and estado == "conhecido"
+              and linha.status not in ("Excesso", "Parado") and cobertura <= dias_estoque_baixo):
+            alertas.append(AlertaProduto(
+                str(linha.codigo), nome, loja, "baixo", 2, estado, velho, data_saldo, cobertura, prazo,
+                f"Estoque baixo: o saldo de {_num(float(estoque), 0)} un. em {saldo_txt} cobre {_dias(cobertura)}. "
+                f"O aviso que você definiu é de {dias_estoque_baixo} dias. O fornecedor leva {prazo} dias. "
+                f"{base}{aviso_velho}",
                 periodo, acao_compra))
         elif linha.status in ("Excesso", "Parado") and cobertura is not None:
             alertas.append(AlertaProduto(
