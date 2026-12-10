@@ -13,12 +13,19 @@ import pandas as pd
 import streamlit as st
 
 from dados import hoje_local
-from reposicao.quadro import fora_por_confirmacao, itens_sem_calculo, montar_quadro, passos, resumo_quadro
+from reposicao.quadro import (
+    fora_por_confirmacao,
+    itens_sem_calculo,
+    montar_quadro,
+    passos,
+    resumo_do_dia,
+    resumo_quadro,
+)
 from reposicao.regras_lote import Alteracao, alteracoes, tabela_regras
 from web.alertas_produto import estado_saldo
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import bloco_previsao, etiquetas_saldo
-from web.theme import metric_card
+from web.theme import metric_card, surface
 
 COLUNAS = ["urgencia", "codigo", "nome", "estoque", "cobertura_dias", "prazo_entrega_dias", "demanda_prazo",
            "quantidade", "caixas", "solicitar_ate", "chegada", "motivo"]
@@ -135,6 +142,10 @@ def render_quadro_urgencia(servico: Any, contexto: Any, dados: dict, vista: pd.D
     quadro = montar_quadro(projecao, vista, hoje)
     resumo = resumo_quadro(quadro, projecao)
     st.subheader("Quadro geral de reposição")
+    with surface("quadro_hoje", tone="brand"):
+        st.markdown("**O que fazer hoje**")
+        for frase in resumo_do_dia(quadro, resumo):
+            st.write(frase)
     colunas = st.columns(4, gap="small", wrap=True)
     with colunas[0]:
         metric_card("Produtos a repor", resumo["itens"], key="quadro_itens", width="stretch",

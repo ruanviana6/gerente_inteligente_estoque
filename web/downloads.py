@@ -21,7 +21,7 @@ EXPORTACOES = {
 
 _LINK = """<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><style>
-body {margin:0;background:#101916;color:#EFF6F0;font-family:system-ui,sans-serif;}
+body {margin:0;background:#0B1013;color:#ECF3F4;font-family:system-ui,sans-serif;}
 a {display:inline-flex;align-items:center;justify-content:center;min-height:44px;
 padding:0 1rem;background:#286949;color:#fff;border-radius:.65rem;text-decoration:none;}
 a:focus-visible {outline:2px solid #98CCD8;outline-offset:3px;}
