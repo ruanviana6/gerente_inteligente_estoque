@@ -26,7 +26,7 @@ def test_quadro_aparece_sem_selecionar_produto(monkeypatch):
     app, _ = _abrir_reposicao(monkeypatch)
     assert not app.exception
     textos = _textos(app)
-    assert "Quadro geral de reposição" in textos
+    assert "O que pedir" in textos
     assert "Produtos a repor" in "\n".join(str(m.label) for m in app.metric)
     assert "Por que cada item entrou" in textos or "Nenhum produto precisa de reposição" in textos
     assert any("Todos os produtos do ciclo" in str(e.label) for e in app.expander)
@@ -34,7 +34,7 @@ def test_quadro_aparece_sem_selecionar_produto(monkeypatch):
 
 def test_sem_aceite_o_quadro_explica_quantos_ficaram_fora(monkeypatch):
     app, _ = _abrir_reposicao(monkeypatch)
-    assert "ficaram fora do quadro porque o histórico é curto" in _textos(app)
+    assert "ficaram de fora: histórico curto" in _textos(app)
     assert [m.value for m in app.metric if m.label == "Produtos a repor"] == ["0"]
 
 
@@ -43,14 +43,14 @@ def test_com_aceite_o_quadro_lista_produtos_quantidades_e_motivos_sem_selecionar
     app.checkbox[0].check().run()
     assert not app.exception
     itens = int(next(m.value for m in app.metric if m.label == "Produtos a repor"))
-    unidades = int(next(m.value for m in app.metric if m.label == "Unidades a solicitar"))
+    unidades = int(next(m.value for m in app.metric if m.label == "Unidades"))
     assert itens > 0 and unidades > 0
     quadros = [d.value for d in app.dataframe if {"quantidade", "motivo", "urgencia"} <= set(d.value.columns)]
     assert len(quadros) == 1 and len(quadros[0]) == itens          # a tabela do quadro, sem escolher produto
     assert "Por que cada item entrou" in _textos(app)
     legendas = "\n".join(str(c.value) for e in app.expander for c in e.caption)
     assert "Necessidade líquida:" in legendas and "Conciliação:" in legendas
-    assert "ficaram fora do quadro porque o histórico é curto" not in _textos(app)   # aviso some após o aceite
+    assert "ficaram de fora: histórico curto" not in _textos(app)   # aviso some após o aceite
 
 
 def test_editor_de_regras_so_com_permissao_de_parametros(monkeypatch):
@@ -70,6 +70,7 @@ def test_apresentacao_nao_inventa_numeros():
     t = apresentar(q).iloc[0]
     assert t["caixas"] == "Cadastrar caixa" and t["cobertura_dias"] == "—" and t["demanda_prazo"] == "—"
     assert t["solicitar_ate"] == "—" and t["chegada"] == "06/12/2026"
+    assert t["unidades_por_caixa"] == "Cadastrar" and t["metodo"] == "Média de 30 dias × prazo"
 
 
 class Gravador:

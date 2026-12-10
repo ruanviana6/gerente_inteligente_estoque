@@ -20,6 +20,7 @@ ROTULOS = {
     "quantidade": "Quantidade (un.)", "observacao": "Observação",
     "previsao_30": "Demanda em 30 dias", "demanda_prazo": "Demanda até a chegada (un.)", "caixas": "Caixas sugeridas", "unidades": "Quantidade em unidades",
     "solicitar_ate": "Solicitar até", "chegada": "Chegada estimada",
+    "metodo": "Método da quantidade", "unidades_por_caixa": "Unidades por caixa",
     "sku": "Código do produto", "SKU": "Código do produto", "product_id": "Produto no GestãoClick (código)",
     "Produto (ID)": "Produto no GestãoClick (código)", "Documento (ID)": "Código do documento",
     "Situação (ID)": "Código da situação", "Variação (ID)": "Código da variação",
