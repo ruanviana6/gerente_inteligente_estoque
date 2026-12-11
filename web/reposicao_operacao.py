@@ -49,7 +49,7 @@ def _ritmo_do_foco(vendas: Any, codigos: list[str], referencia: Any) -> pd.DataF
 def _planejamento(servico: Any, contexto: Any) -> None:
     import web.pages as pages
 
-    pages.page_header("Reposição Inteligente", "Veja o que repor primeiro, quantas unidades pedir e quando elas podem faltar.")
+    pages.page_header("Reposição Inteligente", "O que repor, quanto e até quando pedir. A lista já vem pronta.")
     if contexto.profile.role == "Master" and contexto.can("integrations.manage"):
         loja_real = pages.escolher_loja_real(servico.auth)
         pages.quadro_reposicao_real_controls(servico, contexto, loja_real)
@@ -71,46 +71,28 @@ def _planejamento(servico: Any, contexto: Any) -> None:
     except (KeyError, ValueError, TypeError):
         st.warning("A data do estoque não está disponível. Atualize os dados antes de simular.")
         return
-    st.markdown("**O que repor neste ciclo**")
     meta = dados.get("metadata") or {}
+    st.markdown("**O que repor hoje**")
     st.caption(
-        f"Saldo de {referencia:%d/%m/%Y}. Vendas do lote: "
+        f"Saldo de {referencia:%d/%m/%Y}. Vendas de "
         f"{meta.get('period_start', 'início não informado')} a {meta.get('period_end', 'fim não informado')}. "
-        "Origem: sincronização autorizada, só leitura. A tela não grava compra, estoque nem nota."
+        "É o último lote lido. A tela não compra nem altera o GestãoClick."
     )
-    regras = servico.replenishment_rules(hoje_local().date())
     if referencia < hoje_local().date():
-        st.warning("A simulação usa um estoque de data anterior. Atualize o saldo antes de solicitar à indústria.")
+        st.warning("Este saldo não é de hoje. Confira a data antes de pedir.")
+    regras = servico.replenishment_rules(hoje_local().date())
     config = regras["configuration"]
-    # Padrão sensato (ciclo principal, pedir hoje): o gestor só abre isto se quiser simular outro cenário.
-    with st.expander(f"Ajustar o ciclo e quando pedir (hoje: ciclo de {config['cycle_primary']} dias, pedir hoje)"):
-        ciclo = st.radio("Ciclo de reposição", [config["cycle_primary"], config["cycle_alternative"]], horizontal=True)
+    with st.expander("Mudar prazo ou incluir estimativa incerta"):
+        st.caption("O padrão já serve para o dia: ciclo principal e pedido para hoje. Só abra se quiser outro prazo.")
+        ciclo = st.radio("Cobrir quantos dias", [config["cycle_primary"], config["cycle_alternative"]], horizontal=True)
         espera = st.selectbox(
-            "Quando solicitar", [0, config["cycle_primary"], config["cycle_alternative"]],
-            format_func=lambda n: "Hoje" if n == 0 else f"Em {n} dias",
+            "Pedir", [0, config["cycle_primary"], config["cycle_alternative"]],
+            format_func=lambda n: "Hoje" if n == 0 else f"Daqui a {n} dias",
         )
-    # Itens de estimativa incerta aparecem no quadro, marcados. A confirmação só vale para exportar e propor.
-    projecao = projetar_painel(vista, regras, referencia, ciclo, espera, True)
-    previsoes = projecao["previsao_30"].dropna()
-    caixas = projecao["caixas"].dropna()
-    colunas = st.columns(3, gap="small", wrap=True)
-    with colunas[0]:
-        pages.metric_card(
-            "Demanda em 30 dias", f"{previsoes.sum():.1f}" if not previsoes.empty else "Não calculável",
-            key="flatter_demanda_30", note="Soma parcial dos produtos estimáveis", width="stretch",
-        )
-    with colunas[1]:
-        pages.metric_card(
-            "Caixas estimadas", int(caixas.sum()) if not caixas.empty else "Não calculável",
-            key="flatter_caixas", note=f"Referência habitual: {config['reference_boxes']} caixas", width="stretch",
-        )
-    with colunas[2]:
-        pages.metric_card(
-            "Itens com risco", int(projecao["risco"].sum()), key="flatter_risco_ciclo", tone="warning", width="stretch",
-        )
-    st.caption("A referência de caixas não é um limite de capacidade. Pendências sem data confirmada não entram na projeção.")
+        aceitar = st.checkbox("Incluir produtos com histórico curto, marcados como estimativa")
+    projecao = projetar_painel(vista, regras, referencia, ciclo, espera, aceitar)
     from web.quadro_geral_ui import render_quadro_urgencia
-    render_quadro_urgencia(servico, contexto, dados, vista, projecao, regras, referencia, ciclo, True)
+    render_quadro_urgencia(servico, contexto, dados, vista, projecao, regras, referencia, ciclo, aceitar)
     painel = dados["panel"]
     em_foco = painel.loc[
         painel["quantidade_sugerida"].gt(0) | painel["risco_prazo"].astype(bool) | painel["status"].eq("Ruptura"),
@@ -164,19 +146,12 @@ def _planejamento(servico: Any, contexto: Any) -> None:
             tabela_legivel(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]], hide_index=True)
             if item["requer_revisao"]:
                 st.warning(str(item["aviso_qualidade"]))
-    incluir_incertos = False
-    if contexto.can("replenishment.export") or contexto.can("decisions.write"):
-        incluir_incertos = st.checkbox(
-            "Incluir na exportação e na proposta os itens de estimativa incerta (histórico curto ou disponibilidade incerta).",
-            help="O quadro acima já mostra esses itens, marcados. Aqui você decide se eles também saem em arquivo ou proposta.",
-        )
     if contexto.can("replenishment.export"):
-        filtros.update(ciclo=ciclo, espera=espera, aceitar=incluir_incertos)
+        filtros.update(ciclo=ciclo, espera=espera, aceitar=aceitar)
         pages.csv_export(servico, "industry", filtros, contexto)
     if contexto.can("decisions.write"):
-        projecao_proposta = projecao if incluir_incertos else projetar_painel(vista, regras, referencia, ciclo, espera, False)
-        elegiveis = projecao_proposta.loc[projecao_proposta["unidades"].notna() & projecao_proposta["unidades"].gt(0)]
-        nao_calculaveis = int(projecao_proposta["unidades"].isna().sum())
+        elegiveis = projecao.loc[projecao["unidades"].notna() & projecao["unidades"].gt(0)]
+        nao_calculaveis = int(projecao["unidades"].isna().sum())
         if nao_calculaveis:
             st.warning(f"{nao_calculaveis} produto(s) sem quantidade calculável não entram na proposta.")
         confirmar = st.checkbox("Revisei as quantidades e os itens sem cálculo; desejo registrar uma proposta interna.")

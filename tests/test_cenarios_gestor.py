@@ -89,6 +89,21 @@ def test_indicadores_lista_e_contagem_vem_da_mesma_regra(cenario):
         selecionar_indicador(p, "inexistente")
 
 
+def test_estoque_baixo_respeita_o_limite_e_nao_toma_o_lugar_do_risco(cenario):
+    """SAUDAVEL cobre 45 dias e o prazo é 7. Só entra no aviso quando o limite alcança 45."""
+    p = cenario[0]
+    curto = gerar_alertas(p, date(2026, 12, 1), date(2026, 12, 1), dias_estoque_baixo=7)
+    assert "SAUDAVEL" not in {a.codigo for a in curto}
+    longo = {a.codigo: a for a in gerar_alertas(p, date(2026, 12, 1), date(2026, 12, 1), dias_estoque_baixo=50, limite=20)}
+    assert longo["SAUDAVEL"].tipo == "baixo" and "cobre 45 dias" in longo["SAUDAVEL"].evidencia
+    assert "aviso que você definiu é de 50 dias" in longo["SAUDAVEL"].evidencia
+    assert longo["ACABA_ANTES"].tipo == "risco"
+    assert set(selecionar_indicador(p, "baixo", 50).codigo) == {"SAUDAVEL", "ESPORADICO"}
+    assert selecionar_indicador(p, "baixo", 7).empty
+    with pytest.raises(ValueError):
+        gerar_alertas(p, date(2026, 12, 1), date(2026, 12, 1), dias_estoque_baixo=0)
+
+
 def test_alerta_explica_saldo_cobertura_e_prazo(cenario):
     alertas = gerar_alertas(cenario[0], date(2026, 12, 1), date(2026, 12, 1))
     por_cod = {a.codigo: a for a in alertas}

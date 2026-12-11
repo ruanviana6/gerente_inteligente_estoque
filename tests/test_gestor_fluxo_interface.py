@@ -58,7 +58,7 @@ def test_lista_do_indicador_tem_o_mesmo_tamanho_do_numero(monkeypatch):
     app, _ = abrir_com(monkeypatch)
     app.button(key="gestor_carregar").click().run()
     rotulos = list(app.radio(key="gestor_indicador").options)
-    assert len(rotulos) == 5 and all(r.endswith(")") for r in rotulos)
+    assert len(rotulos) == 6 and all(r.endswith(")") for r in rotulos)
     for rotulo in rotulos:
         app.radio(key="gestor_indicador").set_value(rotulo).run()
         assert not app.exception

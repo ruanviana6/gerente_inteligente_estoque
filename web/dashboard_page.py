@@ -7,7 +7,7 @@ import streamlit as st
 
 from integracoes.gestaoclick import GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
-from web.gestor_ui import secao_atencao_hoje
+from web.gestor_ui import render_atualidade, secao_atencao_hoje
 from web.pedidos_abertos import painel_pedidos_abertos
 from web.real_catalog_stock_page import consultar_catalogo_real
 from web.real_home_status import consultar_fontes_reais
@@ -73,6 +73,9 @@ def visao_geral(servico, contexto):
     _historico_real_na_abertura(servico, contexto)
     dados = servico.dashboard()
     meta = dados.get('metadata') or {}
+    st.markdown("**Os números são deste lote**")
+    render_atualidade(meta, dados.get("calculated_at"))
+    st.caption("Abrir o site não consulta o GestãoClick. A leitura é automática só no lote já autorizado, e só lê: não compra, não mexe no saldo e não emite nota.")
     resumo = dados.get('summary')
     if contexto.profile.role == 'Master' and (resumo or meta.get('snapshot_date')):
         if st.button('Atualizar indicadores', help='Processo explícito: recalcula estoque e ciclos e publica somente um resumo compacto.'):
@@ -80,11 +83,7 @@ def visao_geral(servico, contexto):
                 servico.refresh_dashboard()
             st.rerun()
     if not resumo:
-        st.info(
-            "Quando existirem fotografias reais autorizadas, elas aparecem acima. "
-            "A visão consolidada de reposição depende da validação do histórico "
-            "operacional de vendas, alterações e devoluções. Nenhum indicador foi inventado."
-        )
+        st.info("Ainda não há resumo para decidir. Quando saldo e vendas estiverem no lote, os produtos que pedem atenção aparecem aqui.")
         secao_atencao_hoje(servico, contexto)
         return
     itens = dados.get("produtos_repor")
@@ -101,7 +100,7 @@ def visao_geral(servico, contexto):
         else:
             st.warning("Atualize a fotografia de saldo para conferir as quantidades sugeridas de reposição.")
     fonte = meta.get('source', 'Fonte não informada')
-    modo = 'Fonte simulada (não utilizar no trabalho)' if resumo.get('mode') == 'demo' else 'Fonte de consolidação informada'
+    modo = 'Amostra de teste — não use para comprar' if resumo.get('mode') == 'demo' else 'Lote consolidado'
     st.caption(f'Fonte: {fonte} · {modo}')
     st.caption(f'Saldo observado: {meta.get("snapshot_date", "não disponível")} · '
                f'Histórico: {meta.get("period_start", "não disponível")} a {meta.get("period_end", "não disponível")} · '
@@ -114,14 +113,14 @@ def visao_geral(servico, contexto):
     comercial = dados.get('commercial') or {}
     caixas = reposicao.get('boxes')
     cards = [
-        ('Sem estoque e com demanda', estoque['stockouts'], 'Saldo zero e demanda média acima de zero', 'danger'),
-        ('Risco antes da chegada', estoque['risk'], 'Prazo da indústria e demanda elegível', 'warning'),
+        ('Sem estoque e com demanda', estoque['stockouts'], 'Saldo zero e ainda há saída média', 'danger'),
+        ('Risco antes da chegada', estoque['risk'], 'Pode acabar antes do fornecedor entregar', 'warning'),
         ('Próxima solicitação', f'{caixas} caixas' if caixas is not None else 'Revisar dados',
-         'Solicitar até ' + (reposicao.get('next_request') or 'data não estimada'), 'brand'),
-        ('Vendas observadas · 30 dias', vendas.get('current_30') if vendas.get('current_30') is not None else 'Não disponível',
-         'Unidades observadas; não representam demanda perdida', 'info'),
-        ('Clientes com alertas publicados', comercial.get('customers') if comercial else 'Não disponível', 'Regras e modelos já avaliados, sem treino nesta tela', 'info'),
-        ('Cidades com alertas publicados', comercial.get('cities') if comercial else 'Não disponível', 'Grupos protegidos, separados por fonte e loja', 'info'),
+         'Pedir até ' + (reposicao.get('next_request') or 'data ainda não estimada'), 'brand'),
+        ('Vendas em 30 dias', vendas.get('current_30') if vendas.get('current_30') is not None else 'Não disponível',
+         'O que saiu de fato; não inclui venda perdida', 'info'),
+        ('Clientes para olhar', comercial.get('customers') if comercial else 'Não disponível', 'Alertas já prontos, sem cálculo novo nesta tela', 'info'),
+        ('Cidades para olhar', comercial.get('cities') if comercial else 'Não disponível', 'Separadas por loja; grupo pequeno não entra', 'info'),
     ]
     for inicio in (0, 3):
         colunas = st.columns(3, gap='small', wrap=True)
@@ -151,8 +150,7 @@ def visao_geral(servico, contexto):
         with surface(f'flatter_overview_alert_{indice}'):
             st.markdown(f'**{titulo} · {alerta["count"]}**')
             st.write(justificativa)
-            st.caption(f'Período de referência: {meta.get("period_start")} a {meta.get("period_end")}. '
-                       'Não é uma leitura em tempo real; confirme a qualidade e os detalhes antes de agir.')
+            st.caption(f'De {meta.get("period_start")} a {meta.get("period_end")}. Não é o saldo desta hora.')
             if contexto.can(destinos[pagina]):
                 st.button('Abrir ' + pagina, key=f'overview_acao_{indice}', on_click=_abrir, args=(pagina, foco))
     if not prioridades:

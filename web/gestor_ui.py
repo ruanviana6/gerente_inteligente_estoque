@@ -26,6 +26,7 @@ CHAVE_FLASH = "_flash_indice"
 CHAVE_PREVISOES = "_gestor_previsoes"
 LIMITE_CACHE_PREVISOES = 200
 TIPOS = {"ruptura": ("Ruptura", "danger"), "risco": ("Acaba antes da entrega", "danger"),
+         "baixo": ("Estoque baixo", "warning"),
          "excesso": ("Excesso", "warning"), "dados": ("Dados a completar", "neutral")}
 COLUNAS_LISTA = ["codigo", "nome", "status", "estoque", "cobertura_dias", "prazo_entrega_dias",
                  "venda_media_diaria"]
@@ -192,8 +193,15 @@ def secao_atencao_hoje(servico: Any, contexto: Any) -> None:
         saldo = pd.Timestamp(meta["snapshot_date"]).date()
     except (KeyError, ValueError, TypeError):
         saldo = None
+    st.session_state.setdefault("alerta_dias_baixo", 7)
+    dias_baixo = int(st.number_input(
+        "Estoque baixo: avisar se o saldo cobrir menos de quantos dias",
+        min_value=1, max_value=90, step=1, key="alerta_dias_baixo",
+    ))
+    st.caption("Vale nesta sessão. Quem acaba antes do fornecedor entregar continua na frente. Nada vai ao GestãoClick.")
     alertas = gerar_alertas(painel, saldo, hoje_local().date(), limite=10,
-                            mostrar_quantidade=contexto.can("replenishment.view"))
+                            mostrar_quantidade=contexto.can("replenishment.view"),
+                            dias_estoque_baixo=dias_baixo)
     flash_insights(painel, contexto, alertas)
     st.markdown("**Prioridades de hoje**")
     if not alertas:
@@ -205,10 +213,10 @@ def secao_atencao_hoje(servico: Any, contexto: Any) -> None:
             for indice, alerta in enumerate(alertas[5:], start=5):
                 render_alerta(alerta, indice, contexto, "visao")
     st.markdown("**Produtos por indicador**")
-    nome_para_chave = {f"{rotulo} ({len(selecionar_indicador(painel, chave))})": chave
+    nome_para_chave = {f"{rotulo} ({len(selecionar_indicador(painel, chave, dias_baixo))})": chave
                        for chave, rotulo in INDICADORES.items()}
     escolha = st.radio("Indicador", list(nome_para_chave), key="gestor_indicador", label_visibility="collapsed")
-    lista = selecionar_indicador(painel, nome_para_chave[escolha])
+    lista = selecionar_indicador(painel, nome_para_chave[escolha], dias_baixo)
     colunas = COLUNAS_LISTA + (["quantidade_sugerida"] if contexto.can("replenishment.view") else [])
     if lista.empty:
         st.info("Nenhum produto neste indicador.")

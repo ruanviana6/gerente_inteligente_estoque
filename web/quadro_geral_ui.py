@@ -27,8 +27,8 @@ from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import bloco_previsao, etiquetas_saldo
 from web.theme import metric_card, surface
 
-COLUNAS = ["urgencia", "codigo", "nome", "estoque", "cobertura_dias", "prazo_entrega_dias", "demanda_prazo",
-           "quantidade", "caixas", "solicitar_ate", "chegada", "motivo"]
+COLUNAS = ["urgencia", "codigo", "nome", "estoque", "cobertura_dias", "prazo_entrega_dias", "unidades_por_caixa",
+           "metodo", "demanda_prazo", "quantidade", "caixas", "solicitar_ate", "chegada", "motivo"]
 DETALHES_ABERTOS = 10
 CHAVE_VERSAO = "_regras_versao"
 CHAVE_MENSAGEM = "_regras_mensagem"
@@ -41,6 +41,10 @@ def _data(valor: object) -> str:
 def apresentar(quadro: pd.DataFrame) -> pd.DataFrame:
     """Texto legível: ausência vira orientação, nunca zero inventado."""
     t = quadro.copy()
+    if "unidades_por_caixa" not in t.columns:
+        t["unidades_por_caixa"] = pd.NA
+    t["unidades_por_caixa"] = t["unidades_por_caixa"].map(lambda v: "Cadastrar" if pd.isna(v) else str(int(v)))
+    t["metodo"] = "Média de 30 dias × prazo"
     t["caixas"] = t["caixas"].map(lambda v: "Cadastrar caixa" if pd.isna(v) else str(int(v)))
     t["cobertura_dias"] = t["cobertura_dias"].map(lambda v: "—" if pd.isna(v) else str(int(v)))
     t["demanda_prazo"] = t["demanda_prazo"].map(lambda v: "—" if pd.isna(v) else f"{float(v):.1f}")
@@ -141,7 +145,7 @@ def render_quadro_urgencia(servico: Any, contexto: Any, dados: dict, vista: pd.D
     hoje = hoje_local().date()
     quadro = montar_quadro(projecao, vista, hoje)
     resumo = resumo_quadro(quadro, projecao)
-    st.subheader("Quadro geral de reposição")
+    st.subheader("O que pedir")
     with surface("quadro_hoje", tone="brand"):
         st.markdown("**O que fazer hoje**")
         for frase in resumo_do_dia(quadro, resumo):
@@ -149,20 +153,19 @@ def render_quadro_urgencia(servico: Any, contexto: Any, dados: dict, vista: pd.D
     colunas = st.columns(4, gap="small", wrap=True)
     with colunas[0]:
         metric_card("Produtos a repor", resumo["itens"], key="quadro_itens", width="stretch",
-                    note=f"Ciclo de {ciclo} dias")
+                    note=f"Para cobrir {ciclo} dias")
     with colunas[1]:
-        metric_card("Unidades a solicitar", resumo["unidades"], key="quadro_unidades", width="stretch",
-                    note="Itens sem caixa entram como necessidade")
+        metric_card("Unidades", resumo["unidades"], key="quadro_unidades", width="stretch",
+                    note="Sem caixa, fica em unidades")
     with colunas[2]:
         metric_card("Caixas", resumo["caixas"], key="quadro_caixas", width="stretch",
-                    note=f"{resumo['sem_embalagem']} item(ns) sem regra de caixa")
+                    note=f"{resumo['sem_embalagem']} sem unidades por caixa")
     with colunas[3]:
-        metric_card("Ruptura antes da chegada", resumo["em_risco"], key="quadro_risco", width="stretch",
+        metric_card("Acaba antes de chegar", resumo["em_risco"], key="quadro_risco", width="stretch",
                     tone="warning" if resumo["em_risco"] else "neutral")
     pendentes_de_aceite = 0 if aceitou_incerteza else fora_por_confirmacao(projecao, vista)
     if pendentes_de_aceite:
-        st.warning(f"{pendentes_de_aceite} produto(s) ficaram fora do quadro porque o histórico é curto ou a "
-                   "disponibilidade é incerta. Marque a confirmação acima para incluí-los como estimativa.")
+        st.warning(f"{pendentes_de_aceite} produto(s) ficaram de fora: histórico curto. Abra “Mudar prazo ou incluir estimativa incerta” para vê-los como estimativa.")
     if resumo["sem_calculo"]:
         with st.expander(f"{resumo['sem_calculo']} produto(s) fora do quadro por falta de dado calculável"):
             _tabela(itens_sem_calculo(projecao), ["codigo", "nome", "observacao"], key="quadro_sem_calculo")
@@ -171,8 +174,9 @@ def render_quadro_urgencia(servico: Any, contexto: Any, dados: dict, vista: pd.D
         st.info("Nenhum produto precisa de reposição neste ciclo, entre os que têm dados calculáveis.")
     else:
         _tabela(apresentar(quadro), COLUNAS, key="reposicao_quadro_geral")
-        st.caption("Quantidade = necessidade para cobrir o maior entre o ciclo e a cobertura-alvo do produto, descontado "
-                   "o saldo que resta na chegada, arredondada pela caixa, lote e múltiplo quando há regra. A decisão é sua.")
+        st.caption("A quantidade deste quadro usa a média dos últimos 30 dias elegíveis vezes o prazo. "
+                   "No detalhe de cada item, a previsão avaliada diz se outro método errou menos no passado; "
+                   "isso não troca a quantidade sozinho. Sem unidades por caixa, a linha fica em unidades.")
         st.markdown("**Por que cada item entrou**")
         for posicao, linha in quadro.head(DETALHES_ABERTOS).iterrows():
             with st.expander(f"{linha['urgencia']} · {linha['nome']} · {int(linha['quantidade'])} un."):
