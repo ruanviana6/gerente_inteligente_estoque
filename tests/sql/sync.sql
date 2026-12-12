@@ -85,10 +85,37 @@ select sync_test.check(
 select sync_test.check(
  public.sales_payload(:'source','loja2','2020-01-01','2020-01-31')->'rows'->0->>'status'='separating',
  'status em separação preservado no histórico canônico');
+-- A demanda líquida acima continua válida, mas a devolução impede separar.
+select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L)',:'source','loja2','0001','separar'),
+ 'P0001','devolução impede separação');
+rollback to savepoint teste_demanda_separacao;
+-- Recria a venda sem devolução para testar conferência e retirada.
+select j->>'id' sep_run,j->>'claim_token' sep_token from public.sync_begin(
+ :'source','loja2','74000000-0000-4000-8000-000000000016',
+ '2020-01-01','2020-01-31',1,5,repeat('a',64)) j \gset
+select public.sync_stage(:'sep_run',:'sep_token',1,
+ jsonb_set(sync_test.line(:'source','loja2','separating'),'{0,returned_quantity}','0'));
+select sync_test.check(
+ (public.sync_preview(:'sep_run',:'sep_token')->>'net_quantity')::numeric=5,
+ 'em separação entra na reconciliação de demanda fechada');
+select sync_test.check(
+ public.sync_commit(:'sep_run',:'sep_token',true)->>'status'='completed',
+ 'separação pode reconciliar lote sem baixar estoque');
+select sync_test.check(
+ public.sales_payload(:'source','loja2','2020-01-01','2020-01-31')->'rows'->0->>'status'='separating',
+ 'status em separação preservado no histórico canônico');
 select sync_test.check(public.expedicao_listar(false)->0->>'pedido'='0001','entrada em separação');
 select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L,null,%L)',:'source','loja2','0001','despachar','Entrega','Justificado'),'P0001','despacho depende de separação');
 select public.expedicao_justificar(:'source','loja2','0001','Aguardando retirada');
 select sync_test.check(public.expedicao_fila(0,true)->0->>'observacao'='Aguardando retirada','justificativa antes da separação');
+select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L)',:'source','loja2','0001','separar'),
+ 'P0001','separação exige conferência');
+select public.expedicao_itens(:'source','loja2','0001')->>'revisao' as revisao_parcial \gset
+select public.expedicao_itens(:'source','loja2','0001',:'revisao_parcial','{"001":4}'::jsonb);
+select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L)',:'source','loja2','0001','separar'),
+ 'P0001','quantidade parcial impede separação');
+select public.expedicao_itens(:'source','loja2','0001')->>'revisao' as revisao_total \gset
+select public.expedicao_itens(:'source','loja2','0001',:'revisao_total','{"001":5}'::jsonb);
 select public.expedicao_registrar(:'source','loja2','0001','separar');
 select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L,null,%L)',:'source','loja2','0001','despachar','Retirada','Revisado'),'P0001','retirada exige identificação');
 select sync_test.denied(format('select public.expedicao_registrar(%L,%L,%L,%L,%L)',:'source','loja2','0001','despachar','Correios'),'P0001','atraso exige justificativa');

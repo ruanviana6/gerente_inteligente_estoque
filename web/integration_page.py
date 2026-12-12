@@ -74,7 +74,8 @@ def integracoes(servico, contexto):
     account_setup_controls(servico, _secrets)
     automation_controls(servico, _secrets)
     assinatura = access_stamp(atual, servico.auth.generation)
-    sincronizar_vendas(servico)
+    if not sincronizar_vendas(servico):
+        return
     st.caption("Fontes reais são registradas pelo procedimento administrativo protegido. "
                "Endereços, mapeamentos e chaves não são configuráveis pelo navegador.")
     with st.expander("Histórico de sincronização"):
@@ -205,7 +206,7 @@ def sincronizar_vendas(servico, *, expedicao=False):
             raise AuthorizationError("O acesso mudou durante a prévia.")
         st.subheader("Conferir prévia")
         fila = previa.get("fila")
-        if fila and fila["linhas"] == resumo.get("row_count"):
+        if expedicao and fila and fila["linhas"] == resumo.get("row_count"):
             st.write(f"Em separação no lote: {fila['pedidos']} pedidos · {fila['itens']} linhas de produto")
             if fila["mistos"]:
                 st.warning(f"{fila['mistos']} pedidos têm situações diferentes entre itens e ficam fora da contagem.")
@@ -228,3 +229,4 @@ def sincronizar_vendas(servico, *, expedicao=False):
             st.session_state.pop("_sync_preview", None)
             st.session_state.pop("_sync_attempt", None)
             st.rerun()
+    return True
