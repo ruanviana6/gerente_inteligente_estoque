@@ -15,8 +15,23 @@ def conferir(itens, quantidades):
     return all(type(q) is int and q == itens[k]["qtd"] and q > 0 for k, q in quantidades.items())
 
 
+def _mostrar_carga(estado):
+    """Distingue a última carga completa da tentativa que afeta este pedido."""
+    nomes = {
+        "staging": "em preparação", "previewed": "prévia sem confirmação",
+        "interrupted": "interrompida", "cancelled": "cancelada", "ausente": "sem carga",
+        "completed": "cobertura incompleta" if estado.get("bloqueado") else "confirmada",
+    }
+    instante = estado.get("ultima_carga")
+    horario = "sem registro"
+    if instante:
+        local = datetime.fromisoformat(instante).astimezone(ZoneInfo("America/Fortaleza"))
+        horario = local.strftime("%d/%m/%Y às %H:%M (Fortaleza)")
+    st.caption(f"Sincronização: {nomes.get(estado['situacao'], 'indisponível')} · Última carga completa: {horario}")
+
+
 def _itens(servico, contexto, args, chave, pronto):
-    """Carrega sob demanda e vincula cada formulário à revisão exibida."""
+    """Carrega sob demanda e vincula cada alteração à revisão exibida."""
     from web.pages import _validar_contexto
 
     if not st.checkbox("Conferir produtos", key=chave + "_abrir"):
@@ -24,6 +39,12 @@ def _itens(servico, contexto, args, chave, pronto):
     auth = servico.auth
     estado = auth.rpc("expedicao_itens", args, "shipping.manage")
     _validar_contexto(contexto, auth.require("shipping.manage"))
+    if estado and "situacao" in estado:
+        _mostrar_carga(estado)
+        if estado.get("bloqueado"):
+            st.warning("Separação e despacho bloqueados. Peça ao Master que reconcilie e confirme "
+                       "uma carga completa para a loja e a data do pedido.")
+            return False
     if estado and estado.get("divergencia"):
         st.error("Os itens do pedido divergiram. Confira o pedido no GestãoClick e reconcilie a sincronização antes do despacho.")
         return False
@@ -38,19 +59,20 @@ def _itens(servico, contexto, args, chave, pronto):
     total = sum(i["qtd"] for i in itens.values())
     feito = sum(salvos.values())
     st.progress(feito / total, text=f"{feito} de {total} unidades salvas")
-    with st.form(f"{chave}_{revisao}"):
-        valores = {}
-        for codigo, item in itens.items():
-            qtd = item["qtd"]
-            valores[codigo] = st.number_input(
-                f"SKU {item['sku']} · Linha {codigo} · Pedido: {qtd} un. · Separado",
-                min_value=0, max_value=qtd, step=1, value=salvos.get(codigo, 0),
-                key=f"{chave}_{revisao}_{codigo}",
-            )
-        salvar = st.form_submit_button("Salvar quantidades")
-    if salvar:
+    valores = {}
+    for codigo, item in itens.items():
+        qtd = item["qtd"]
+        valores[codigo] = st.number_input(
+            f"SKU {item['sku']} · Linha {codigo} · Pedido: {qtd} un. · Separado",
+            min_value=0, max_value=qtd, step=1, value=salvos.get(codigo, 0),
+            key=f"{chave}_{revisao}_{codigo}",
+        )
+    if st.button("Salvar quantidades", key=f"salvar_{chave}_{revisao}"):
         auth.rpc("expedicao_itens", args | {"p_revisao": revisao, "p_valores": valores}, "shipping.manage")
         st.rerun()
+    if any(q != salvos.get(codigo, 0) for codigo, q in valores.items()):
+        st.warning("Há alterações pendentes. Salve as quantidades antes de avançar.")
+        return False
     if not conferir(itens, salvos):
         st.info("Salve todas as unidades conferidas para liberar a próxima etapa.")
         return False
@@ -59,7 +81,7 @@ def _itens(servico, contexto, args, chave, pronto):
             auth.rpc("expedicao_registrar", args | {"p_acao": "separar"}, "shipping.manage")
             st.rerun()
         return False
-    return True
+    return revisao
 
 
 def expedicao(servico, contexto):
@@ -123,7 +145,8 @@ def expedicao(servico, contexto):
                 if st.button("Salvar justificativa", key=chave+"_salvar_obs", disabled=not obs.strip()):
                     servico.auth.rpc("expedicao_justificar", args | {"p_observacao": obs}, "shipping.manage")
                     st.success("Justificativa salva.")
-            if not _itens(servico, contexto, args, chave, bool(linha["separado_em"])):
+            revisao = _itens(servico, contexto, args, chave, bool(linha["separado_em"]))
+            if not revisao:
                 continue
             envio = st.selectbox("Forma de envio", ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
                                  index=None, key=chave+"_envio")
@@ -133,7 +156,7 @@ def expedicao(servico, contexto):
                                         max_chars=120, key=chave+envio)
             if obs is None:
                 obs = st.text_area("Observação (opcional)", max_chars=500, key=chave+"_obs")
-            if st.button("Confirmar despacho", key=chave+"_confirmar",
+            if st.button("Confirmar despacho", key=f"{chave}_confirmar_{revisao}",
                          disabled=not envio or (detalhe is not None and not detalhe.strip())
                          or (linha["atrasado"] and not obs.strip())):
                 servico.auth.rpc("expedicao_registrar", args | {"p_acao": "despachar", "p_envio": envio,

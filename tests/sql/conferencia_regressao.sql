@@ -7,6 +7,11 @@ create role anon;
 create function auth.uid() returns uuid language sql as $$select 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid$$;
 create function private.require_permission(text) returns uuid language sql as $$select auth.uid()$$;
 create table private.expedicoes(organization_id uuid,source_id uuid,loja text,pedido text,despachado_em timestamptz);
+create table public.sync_runs(id uuid default gen_random_uuid(),organization_id uuid,source_id uuid,
+ store_id text,period_start date,period_end date,status text,coverage_confirmed boolean,
+ created_at timestamptz,finished_at timestamptz);
+insert into public.sync_runs values(default,auth.uid(),auth.uid(),'L',current_date,current_date,
+ 'completed',true,now()-interval '2 hours',now()-interval '1 hour');
 create table integration_sources(organization_id uuid,id uuid,active boolean,stores text[]);
 create table sales_lines_current(organization_id uuid,source_id uuid,store_id text,document_id text,line_id text,version_id int);
 create table sales_line_versions as select *,version_id as id,'{}'::jsonb payload from sales_lines_current;
@@ -37,6 +42,37 @@ begin
  if d->'salvos' is distinct from '{"1":2,"2":3}'::jsonb then raise exception 'Parcial perdida'; end if;
  perform public.expedicao_itens(u,'L','P',d->>'revisao','{"1":3,"2":3}');
  insert into private.expedicoes values(u,u,'L','P',null);
+ -- Outras lojas, organizações, fontes e datas não devem travar este pedido.
+ insert into public.sync_runs(organization_id,source_id,store_id,period_start,period_end,status,created_at)
+ values (u,u,'B',current_date,current_date,'previewed',now()),
+        (gen_random_uuid(),u,'L',current_date,current_date,'previewed',now()),
+        (u,gen_random_uuid(),'L',current_date,current_date,'previewed',now()),
+        (u,u,'L',current_date-1,current_date-1,'previewed',now());
+ if public.expedicao_itens(u,'L','P')->>'situacao' is distinct from 'completed' then
+   raise exception 'Bloqueio fora do escopo'; end if;
+ insert into public.sync_runs values(default,u,u,'L',current_date,current_date,'previewed',false,now(),null);
+ d:=public.expedicao_itens(u,'L','P');
+ if d->>'bloqueado' is distinct from 'true' or d->>'ultima_carga' is null then
+   raise exception 'Prévia pendente ignorada'; end if;
+ begin
+   update private.expedicoes set despachado_em=now();
+   raise exception 'Despacho indevido com prévia pendente';
+ exception when raise_exception then
+   if sqlerrm <> 'Conferência incompleta ou desatualizada' then raise; end if;
+ end;
+ update public.sync_runs set status='interrupted' where status='previewed' and store_id='L'
+   and source_id=u and organization_id=u and period_start=current_date;
+ if public.expedicao_itens(u,'L','P')->>'bloqueado' is distinct from 'true' then
+   raise exception 'Interrupção liberou o despacho'; end if;
+ update public.sync_runs set status='cancelled' where status='interrupted';
+ if public.expedicao_itens(u,'L','P')->>'bloqueado' is distinct from 'true' then
+   raise exception 'Cancelamento liberou o despacho'; end if;
+ insert into public.sync_runs values(default,u,u,'L',current_date,current_date,
+   'completed',false,now()+interval '10 seconds',now()+interval '20 seconds');
+ if public.expedicao_itens(u,'L','P')->>'bloqueado' is distinct from 'true' then
+   raise exception 'Carga sem cobertura liberou o despacho'; end if;
+ insert into public.sync_runs values(default,u,u,'L',current_date,current_date,
+   'completed',true,now()+interval '1 minute',now()+interval '2 minutes');
  delete from sales_lines_current where line_id='2';
  delete from sales_line_versions where id=2;
  d:=public.expedicao_itens(u,'L','P');

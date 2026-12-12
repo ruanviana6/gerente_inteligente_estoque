@@ -16,6 +16,7 @@ declare
  org uuid:=private.require_permission('shipping.manage');
  anterior private.conferencia_itens%rowtype;
  atual jsonb; marca text; mudou boolean; salvos jsonb; dia date;
+ carga public.sync_runs%rowtype; ultima timestamptz; meta jsonb;
 begin
  perform pg_advisory_xact_lock(hashtextextended(org::text,13));
  -- A view agregada não permite FOR SHARE. A trava acima é a mesma da sincronização.
@@ -24,6 +25,22 @@ begin
  if not found or exists(select 1 from private.expedicoes where organization_id=org
    and source_id=p_fonte and loja=p_loja and pedido=p_pedido and despachado_em is not null)
  then raise exception 'Pedido fora da fila'; end if;
+
+ -- Uma prévia que falha na confirmação continua como previewed.
+ -- Descartá-la também não comprova a integridade da cópia anterior.
+ select * into carga from public.sync_runs
+ where organization_id=org and source_id=p_fonte and store_id=p_loja
+   and dia between period_start and period_end
+ order by (status in ('staging','previewed')) desc, created_at desc, id desc limit 1;
+ select max(finished_at) into ultima from public.sync_runs
+ where organization_id=org and source_id=p_fonte and store_id=p_loja
+   and dia between period_start and period_end and status='completed' and coverage_confirmed;
+ meta:=jsonb_build_object('ultima_carga',ultima,'situacao',coalesce(carga.status,'ausente'));
+ if carga.status is distinct from 'completed' or carga.coverage_confirmed is not true
+    or carga.finished_at is null then
+   if p_valores is not null then raise exception 'Sincronização pendente ou sem cobertura'; end if;
+   return meta || jsonb_build_object('bloqueado',true);
+ end if;
 
  with linhas as (
    select c.line_id, c.version_id, v.payload->>'sku' sku, v.payload->>'status' estado,
@@ -41,7 +58,7 @@ begin
    and qtd=trunc(qtd) and btrim(sku)<>'' and btrim(line_id)<>'') is true);
  if atual is null then
    if p_valores is not null then raise exception 'Revise os itens'; end if;
-   return '{}'::jsonb;
+   return meta;
  end if;
  select * into anterior from private.conferencia_itens
  where organization_id=org and source_id=p_fonte and loja=p_loja and pedido=p_pedido;
@@ -56,11 +73,11 @@ begin
    where (a.value - 'versao') is distinct from (b.value - 'versao')
  )) then
    if p_valores is not null then raise exception 'Itens divergentes. Reconcilie o pedido.'; end if;
-   return jsonb_build_object('divergencia',true);
+   return meta || jsonb_build_object('divergencia',true);
  end if;
  mudou:=anterior.revisao is not null and anterior.itens<>atual;
  salvos:=case when mudou then '{}'::jsonb else coalesce(anterior.valores,'{}') end;
- marca:=md5(jsonb_build_array(atual,anterior.revisao)::text);
+ marca:=md5(jsonb_build_array(atual,anterior.revisao,carga.id)::text);
  if p_valores is not null then
    if p_revisao is distinct from marca or jsonb_typeof(p_valores)<>'object'
       or exists(select from jsonb_each(atual) a full join jsonb_each(p_valores) b using(key)
@@ -73,7 +90,7 @@ begin
       valores=excluded.valores,revisao=gen_random_uuid(),autor=excluded.autor,atualizado_em=now();
    return jsonb_build_object('salvo',true);
  end if;
- return jsonb_build_object('itens',atual,'salvos',salvos,'revisao',marca,'mudou',mudou);
+ return meta || jsonb_build_object('itens',atual,'salvos',salvos,'revisao',marca,'mudou',mudou);
 end $$;
 revoke all on function public.expedicao_itens(uuid,text,text,text,jsonb) from public,anon;
 grant execute on function public.expedicao_itens(uuid,text,text,text,jsonb) to authenticated;
