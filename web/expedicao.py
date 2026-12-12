@@ -8,6 +8,57 @@ from web.rotulos import tabela_legivel
 from web.theme import page_header
 
 
+def conferir(itens, quantidades):
+    """Valida cada linha, inclusive quando um produto se repete."""
+    if not itens or set(quantidades) != set(itens):
+        return False
+    return all(type(q) is int and q == itens[k]["qtd"] and q > 0 for k, q in quantidades.items())
+
+
+def _itens(servico, contexto, args, chave, pronto):
+    """Carrega sob demanda e vincula cada formulário à revisão exibida."""
+    from web.pages import _validar_contexto
+
+    if not st.checkbox("Conferir produtos", key=chave + "_abrir"):
+        return False
+    auth = servico.auth
+    estado = auth.rpc("expedicao_itens", args, "shipping.manage")
+    _validar_contexto(contexto, auth.require("shipping.manage"))
+    if not estado or not estado.get("itens"):
+        st.warning("Itens ausentes ou divergentes. Confira a sincronização antes de continuar.")
+        return False
+    itens = estado["itens"]
+    salvos = estado["salvos"]
+    revisao = estado["revisao"]
+    if estado["mudou"]:
+        st.warning("O pedido mudou. Confira novamente todas as quantidades.")
+    total = sum(i["qtd"] for i in itens.values())
+    feito = sum(salvos.values())
+    st.progress(feito / total, text=f"{feito} de {total} unidades salvas")
+    with st.form(f"{chave}_{revisao}"):
+        valores = {}
+        for codigo, item in itens.items():
+            qtd = item["qtd"]
+            valores[codigo] = st.number_input(
+                f"SKU {item['sku']} · Linha {codigo} · Pedido: {qtd} un. · Separado",
+                min_value=0, max_value=qtd, step=1, value=salvos.get(codigo, 0),
+                key=f"{chave}_{revisao}_{codigo}",
+            )
+        salvar = st.form_submit_button("Salvar quantidades")
+    if salvar:
+        auth.rpc("expedicao_itens", args | {"p_revisao": revisao, "p_valores": valores}, "shipping.manage")
+        st.rerun()
+    if not conferir(itens, salvos):
+        st.info("Salve todas as unidades conferidas para liberar a próxima etapa.")
+        return False
+    if not pronto:
+        if st.button("Marcar como separado", key=chave + revisao):
+            auth.rpc("expedicao_registrar", args | {"p_acao": "separar"}, "shipping.manage")
+            st.rerun()
+        return False
+    return True
+
+
 def expedicao(servico, contexto):
     """Apresenta o estado persistido da loja e registra uma etapa por vez."""
     from web.pages import _validar_contexto
@@ -39,7 +90,7 @@ def expedicao(servico, contexto):
     for linha in linhas:
         fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
         chave = f"exp_{fonte}_{loja}_{pedido}"
-        etapa = "Pronto para despacho" if linha["separado_em"] else "A separar"
+        etapa = "Separação registrada" if linha["separado_em"] else "A separar"
         with st.expander(f"{'Atrasado · ' if linha['atrasado'] else ''}Pedido {pedido} · Loja {loja} · {linha['data_pedido']} · {etapa}"):
             args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
             obs = None
@@ -49,10 +100,7 @@ def expedicao(servico, contexto):
                 if st.button("Salvar justificativa", key=chave+"_salvar_obs", disabled=not obs.strip()):
                     servico.auth.rpc("expedicao_justificar", args | {"p_observacao": obs}, "shipping.manage")
                     st.success("Justificativa salva.")
-            if not linha["separado_em"]:
-                if st.button("Marcar como separado", key=chave):
-                    servico.auth.rpc("expedicao_registrar", args | {"p_acao": "separar"}, "shipping.manage")
-                    st.rerun()
+            if not _itens(servico, contexto, args, chave, bool(linha["separado_em"])):
                 continue
             envio = st.selectbox("Forma de envio", ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
                                  index=None, key=chave+"_envio")
