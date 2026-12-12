@@ -94,7 +94,17 @@ def expedicao(servico, contexto):
         and contexto.profile.role == "Master"
         and st.checkbox("Sincronizar vendas para a fila", key="exp_sync")
     ):
-        from web.integration_page import sincronizar_vendas
+        from integracoes.configuration import missing_configuration
+        from web.integration_page import _secrets, sincronizar_vendas
+
+        faltam = set(missing_configuration(_secrets()))
+        mapas = {"GESTAOCLICK_FIELD_MAP_JSON", "GESTAOCLICK_STATUS_MAP_JSON"}
+        if faltam and faltam <= mapas:
+            from web.fila_nativa import painel
+
+            painel(servico, contexto)
+            st.caption("A conferência persistente e o despacho exigem os mapas de campos e situações.")
+            return
 
         sincronizar_vendas(servico, expedicao=True)
         st.caption("Desmarque a opção acima para voltar à fila.")
