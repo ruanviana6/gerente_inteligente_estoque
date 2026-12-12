@@ -67,6 +67,16 @@ def expedicao(servico, contexto):
     from web.pages import _validar_contexto
 
     page_header("Expedição", "Pedidos em separação na última sincronização. Os registros de despacho ficam no Gerente.")
+    if (
+        contexto.can("integrations.manage")
+        and contexto.profile.role == "Master"
+        and st.checkbox("Sincronizar vendas para a fila", key="exp_sync")
+    ):
+        from web.integration_page import sincronizar_vendas
+
+        sincronizar_vendas(servico, expedicao=True)
+        st.caption("Desmarque a opção acima para voltar à fila.")
+        return
     filtro = st.radio("Fila", ["Pedidos aguardando despacho", "Em atraso", "Despachados"], horizontal=True)
     historico = filtro == "Despachados"
     pagina = st.number_input("Página", value=1, min_value=1, step=1, key=f"pagina_expedicao_{filtro}")
@@ -77,6 +87,16 @@ def expedicao(servico, contexto):
         linhas = servico.auth.rpc("expedicao_fila", {"p_atrasados": filtro == "Em atraso", "p_offset": offset}, "shipping.manage")
     _validar_contexto(contexto, servico.auth.require("shipping.manage"))
     if not linhas:
+        if not historico and not offset and filtro != "Em atraso":
+            situacao = servico.auth.rpc("expedicao_origem", {}, "shipping.manage")
+            _validar_contexto(contexto, servico.auth.require("shipping.manage"))
+            if situacao != "com_linhas":
+                st.warning({
+                    "sem_fonte": "Nenhuma loja ativa. Solicite ao Master a conferência da fonte de vendas.",
+                    "sem_carga": "Nenhuma sincronização concluída para as lojas ativas. Solicite ao Master a carga de vendas.",
+                    "sem_linhas": "Há carga concluída, mas sem itens disponíveis. Confira o período e os filtros da loja.",
+                }.get(situacao, "Não foi possível confirmar a origem da fila."))
+                return
         st.info("Nenhum despacho nesta página." if historico else "Nenhum pedido em separação nesta página da base sincronizada.")
         return
     if historico:

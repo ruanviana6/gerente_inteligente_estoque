@@ -10,7 +10,13 @@ import streamlit as st
 from dados import hoje_local
 from sincronizacao.periodos import validar_periodo
 from sincronizacao.service import SyncCoordinator
-from web.errors import AppError, AuthenticationError, AuthorizationError, RateLimited, ServiceUnavailable
+from web.errors import (
+    AppError,
+    AuthenticationError,
+    AuthorizationError,
+    RateLimited,
+    ServiceUnavailable,
+)
 from web.integration_account_page import account_setup_controls
 from web.integration_automation_page import automation_controls
 from web.rotulos import tabela_legivel
@@ -68,6 +74,41 @@ def integracoes(servico, contexto):
     account_setup_controls(servico, _secrets)
     automation_controls(servico, _secrets)
     assinatura = access_stamp(atual, servico.auth.generation)
+    sincronizar_vendas(servico)
+    st.caption("Fontes reais são registradas pelo procedimento administrativo protegido. "
+               "Endereços, mapeamentos e chaves não são configuráveis pelo navegador.")
+    with st.expander("Histórico de sincronização"):
+        fonte_historico = st.text_input("UUID da fonte para consultar", max_chars=36)
+        loja_historico = st.text_input("Identificador da loja para consultar", max_chars=120)
+        st.caption("Use os identificadores da configuração protegida. O banco verifica o escopo.")
+        if st.button("Consultar histórico de sincronização"):
+            from uuid import UUID
+
+            try:
+                identificador = str(UUID(fonte_historico))
+            except ValueError:
+                st.warning("Informe o UUID válido da fonte autorizada.")
+                return
+            historico = servico.auth.rpc("sync_history", {
+                "p_source_id": identificador, "p_store_id": loja_historico}, "integrations.manage")
+            if assinatura != access_stamp(servico.auth.require("integrations.manage"), servico.auth.generation):
+                raise AuthorizationError("O acesso mudou durante a consulta do histórico.")
+            if historico:
+                tabela_legivel(historico, hide_index=True, width="stretch")
+            else:
+                st.info("Nenhuma execução registrada.")
+    _verificar_conexao(servico, atual)
+
+
+def sincronizar_vendas(servico, *, expedicao=False):
+    """Reutiliza a mesma prévia e confirmação na administração e na expedição."""
+    atual = servico.auth.require("integrations.manage")
+    if atual.profile.role != "Master" or (expedicao and not atual.can("shipping.manage")):
+        raise AuthorizationError("Sem permissão para sincronizar vendas.")
+    if expedicao:
+        st.info("A consulta abrange todas as vendas da loja configurada no período. "
+                "Inclua a data do pedido pendente mais antigo. A confirmação também atualiza os relatórios.")
+    assinatura = access_stamp(atual, servico.auth.generation)
     previa = st.session_state.get("_sync_preview")
     if previa and previa["signature"] != assinatura:
         del st.session_state["_sync_preview"]
@@ -114,16 +155,22 @@ def integracoes(servico, contexto):
             reader = build_reader(values)
             fonte_id, loja = reader.config.source_id, reader.config.store_id
 
+            contagem = {}
+
             def leitor():
                 """Consulta apenas dados reais pelo contrato protegido, sem escrita no ERP."""
-                return reader.read(*datas)
+                from sincronizacao.fila import resumir_fila
+
+                linhas = list(reader.read(*datas))
+                contagem.update(resumir_fila(linhas))
+                return linhas
             with st.spinner("Consultando, validando e preparando lote interno…"):
                 resultado = coordenador.prepare(source_id=fonte_id, store_id=loja,
                     request_key=chave, start=datas[0], end=datas[1], read_all=leitor)
             if resultado["status"] == "completed":
                 st.success("Esta execução já foi consolidada. Nenhuma duplicação realizada.")
             else:
-                st.session_state["_sync_preview"] = {"signature": assinatura,
+                st.session_state["_sync_preview"] = {"signature": assinatura, "fila": contagem,
                     "id": resultado["id"], "claim_token": resultado["claim_token"]}
                 previa = st.session_state["_sync_preview"]
         except (AuthenticationError, AuthorizationError):
@@ -157,6 +204,14 @@ def integracoes(servico, contexto):
         if assinatura != access_stamp(final, servico.auth.generation):
             raise AuthorizationError("O acesso mudou durante a prévia.")
         st.subheader("Conferir prévia")
+        fila = previa.get("fila")
+        if fila and fila["linhas"] == resumo.get("row_count"):
+            st.write(f"Em separação no lote: {fila['pedidos']} pedidos · {fila['itens']} linhas de produto")
+            if fila["mistos"]:
+                st.warning(f"{fila['mistos']} pedidos têm situações diferentes entre itens e ficam fora da contagem.")
+            if not fila["pedidos"]:
+                st.warning("Sem pedidos integralmente em separação. Confira loja, período, filtros e mapa de situações.")
+            st.caption("O total da fila pode ser menor porque pedidos já despachados ficam no histórico.")
         st.write({k: resumo.get(k) for k in ("status", "row_count", "net_quantity", "changed_rows",
                                             "period_start", "period_end", "checkpoint")})
         st.caption("A contagem reconciliada comprova o lote recebido; não prova que o ERP liberou todos os registros.")
@@ -166,33 +221,10 @@ def integracoes(servico, contexto):
             coordenador.commit(previa["id"], previa["claim_token"], coverage_confirmed=True)
             st.session_state.pop("_sync_preview", None)
             st.session_state.pop("_sync_attempt", None)
-            st.success("Cópia analítica consolidada. Consulte Inteligência de Vendas.")
+            st.success("Vendas consolidadas. Consulte a fila de expedição.")
             st.rerun()
         if st.button("Cancelar esta prévia"):
             coordenador.cancel(previa["id"], previa["claim_token"])
             st.session_state.pop("_sync_preview", None)
             st.session_state.pop("_sync_attempt", None)
             st.rerun()
-    st.caption("Fontes reais são registradas pelo procedimento administrativo protegido. "
-               "Endereços, mapeamentos e chaves não são configuráveis pelo navegador.")
-    with st.expander("Histórico de sincronização"):
-        fonte_historico = st.text_input("UUID da fonte para consultar", max_chars=36)
-        loja_historico = st.text_input("Identificador da loja para consultar", max_chars=120)
-        st.caption("Use os identificadores da configuração protegida. O banco verifica o escopo.")
-        if st.button("Consultar histórico de sincronização"):
-            from uuid import UUID
-
-            try:
-                identificador = str(UUID(fonte_historico))
-            except ValueError:
-                st.warning("Informe o UUID válido da fonte autorizada.")
-                return
-            historico = servico.auth.rpc("sync_history", {
-                "p_source_id": identificador, "p_store_id": loja_historico}, "integrations.manage")
-            if assinatura != access_stamp(servico.auth.require("integrations.manage"), servico.auth.generation):
-                raise AuthorizationError("O acesso mudou durante a consulta do histórico.")
-            if historico:
-                tabela_legivel(historico, hide_index=True, width="stretch")
-            else:
-                st.info("Nenhuma execução registrada.")
-    _verificar_conexao(servico, atual)
