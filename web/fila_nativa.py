@@ -61,6 +61,8 @@ def painel(servico, contexto):
         st.info("Escolha de um a sete dias consecutivos.")
         return
     if not st.checkbox("Autorizo consultar a loja e as vendas do período no GestãoClick", key="fila_autorizar"):
+        st.button("Atualizar agora", key="fila_nativa_inativa", disabled=True, width="stretch",
+                  help="Autorize a consulta acima para atualizar os pedidos.")
         return
     auto = st.toggle("Atualizar a cada 5 minutos enquanto esta tela estiver aberta", key="fila_auto")
     if auto:
@@ -82,7 +84,8 @@ def painel(servico, contexto):
         if anterior and anterior[0] != escopo:
             anterior = None
             st.session_state.pop(chave, None)
-        manual = st.button("Consultar pedidos agora", key="fila_nativa_consultar")
+        manual = st.button("Atualizar agora", key="fila_nativa_consultar", type="primary", width="stretch",
+                           help="Consulta os pedidos em separação do período escolhido imediatamente.")
         if manual or (auto and (not anterior or monotonic() >= anterior[1])):
             try:
                 with st.spinner("Conferindo situações e vendas da loja…"):

@@ -111,6 +111,8 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
     st.caption("Saldo da consulta e vendas brutas dos sete dias completos anteriores. "
                "A cobertura é uma estimativa sem ajuste de devoluções, reservas ou períodos de ruptura.")
     if not st.checkbox("Autorizo consultar catálogo e vendas no GestãoClick", key=chave + "_ok"):
+        st.button("Atualizar agora", key=chave + "_inativo", disabled=True, width="stretch",
+                  help="Autorize a consulta acima para atualizar os alertas.")
         return
     auto = st.toggle("Atualizar a cada 5 minutos nesta tela", key=chave + "_auto")
 
@@ -129,7 +131,9 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
         if salvo and salvo[0] != assinatura:
             st.session_state.pop(chave, None)
             salvo = None
-        if st.button("Atualizar alertas agora", key=chave + "_ler") or (
+        manual = st.button("Atualizar agora", key=chave + "_ler", type="primary", width="stretch",
+                           help="Consulta saldo e vendas desta loja sem esperar a atualização automática.")
+        if manual or (
             auto and (not salvo or monotonic() >= salvo[1])
         ):
             try:
@@ -158,7 +162,7 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
         if not momento:
             st.warning("A consulta não foi concluída. Confira loja, situações e limites de paginação em Integrações.")
             return
-        st.caption(f"Saldo consultado em {momento:%d/%m/%Y às %H:%M} (Fortaleza). "
+        st.caption(f"Saldo consultado em {momento:%d/%m/%Y às %H:%M:%S} (Fortaleza). "
                    "Pedidos em separação e concretizados entram uma vez no volume bruto.")
         if datetime.now(FUSO) - momento > timedelta(minutes=10):
             st.warning("Saldo com mais de dez minutos. Atualize para simular.")
@@ -167,8 +171,12 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
         st.write(f"Sem estoque: {sum(r['Situação'] == 'Sem estoque' for r in riscos)} · "
                  f"Cobertura de até 7 dias: {sum(r['Situação'] == 'Cobertura curta' for r in riscos)} · "
                  f"Sem estimativa: {sum(r['Situação'] == 'Sem estimativa' for r in linhas)}")
+        if any(r["Dias estimados"] is None for r in linhas):
+            st.caption("Sem estimativa pode indicar variação, unidade incompatível ou falta de venda válida. "
+                       "Um campo vazio não significa venda zero.")
         if riscos or planejar:
             st.dataframe(linhas if planejar else riscos, hide_index=True, width="stretch")
+        st.caption("A atualização acima vale para os alertas desta loja. Os lotes salvos têm datas próprias.")
         if planejar:
             _simular(loja, momento, linhas)
 
