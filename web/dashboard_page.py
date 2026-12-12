@@ -44,6 +44,10 @@ def _historico_real_na_abertura(servico, contexto):
         return
     for fonte, loja_id in fontes:
         try:
+            if contexto.can("inventory.view"):
+                from web.estoque_direto import painel_estoque
+
+                painel_estoque(servico, contexto, loja_id)
             foto = consultar_catalogo_real(servico.auth, loja_id)
             if contexto.can("inventory.view"):
                 painel_pedidos_abertos(servico, contexto, fonte, loja_id, foto)

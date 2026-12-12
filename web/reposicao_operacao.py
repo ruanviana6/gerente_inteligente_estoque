@@ -52,6 +52,10 @@ def _planejamento(servico: Any, contexto: Any) -> None:
     pages.page_header("Reposição Inteligente", "O que repor, quanto e até quando pedir. A lista já vem pronta.")
     if contexto.profile.role == "Master" and contexto.can("integrations.manage"):
         loja_real = pages.escolher_loja_real(servico.auth)
+        if loja_real and contexto.can("inventory.view") and contexto.can("replenishment.view"):
+            from web.estoque_direto import painel_estoque
+
+            painel_estoque(servico, contexto, loja_real, planejar=True)
         pages.quadro_reposicao_real_controls(servico, contexto, loja_real)
         pages.reposicao_real_manual_controls(servico, contexto, loja_real)
         pages.real_triage_controls(servico, contexto, loja_real)
