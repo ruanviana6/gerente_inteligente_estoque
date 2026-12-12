@@ -24,6 +24,9 @@ def _itens(servico, contexto, args, chave, pronto):
     auth = servico.auth
     estado = auth.rpc("expedicao_itens", args, "shipping.manage")
     _validar_contexto(contexto, auth.require("shipping.manage"))
+    if estado and estado.get("divergencia"):
+        st.error("Os itens do pedido divergiram. Confira o pedido no GestãoClick e reconcilie a sincronização antes do despacho.")
+        return False
     if not estado or not estado.get("itens"):
         st.warning("Itens ausentes ou divergentes. Confira a sincronização antes de continuar.")
         return False

@@ -1,4 +1,4 @@
--- Aplicar em homologação somente após validar pedido = document_id e loja = store_id.
+-- A fila agrupa store_id e document_id. Requer sincronização completa por pedido.
 begin;
 create table private.conferencia_itens (
  organization_id uuid not null, source_id uuid not null, loja text not null, pedido text not null,
@@ -18,8 +18,9 @@ declare
  atual jsonb; marca text; mudou boolean; salvos jsonb; dia date;
 begin
  perform pg_advisory_xact_lock(hashtextextended(org::text,13));
+ -- A view agregada não permite FOR SHARE. A trava acima é a mesma da sincronização.
  select data_pedido into dia from private.pedidos_separacao
- where organization_id=org and source_id=p_fonte and loja=p_loja and pedido=p_pedido for share;
+ where organization_id=org and source_id=p_fonte and loja=p_loja and pedido=p_pedido;
  if not found or exists(select 1 from private.expedicoes where organization_id=org
    and source_id=p_fonte and loja=p_loja and pedido=p_pedido and despachado_em is not null)
  then raise exception 'Pedido fora da fila'; end if;
@@ -28,7 +29,7 @@ begin
    select c.line_id, c.version_id, v.payload->>'sku' sku, v.payload->>'status' estado,
      (v.payload->>'quantity')::numeric qtd, (v.payload->>'returned_quantity')::numeric devolvida,
      (v.payload->>'sale_date')::date data_venda
-   from public.sales_lines_current c join public.sales_line_versions v
+   from public.sales_lines_current c left join public.sales_line_versions v
      on v.id=c.version_id and v.organization_id=c.organization_id and v.source_id=c.source_id
      and v.store_id=c.store_id and v.document_id=c.document_id and v.line_id=c.line_id
    where c.organization_id=org and c.source_id=p_fonte and c.store_id=p_loja and c.document_id=p_pedido
@@ -44,6 +45,19 @@ begin
  end if;
  select * into anterior from private.conferencia_itens
  where organization_id=org and source_id=p_fonte and loja=p_loja and pedido=p_pedido;
+ -- Nunca substituir a conferência por um conjunto reduzido ou com produto trocado.
+ -- Mesmo antes da primeira gravação, uma linha histórica ausente exige reconciliação.
+ if exists (
+   select 1 from public.sales_line_versions h
+   where h.organization_id=org and h.source_id=p_fonte and h.store_id=p_loja
+     and h.document_id=p_pedido and not (atual ? h.line_id)
+ ) or (anterior.revisao is not null and exists (
+   select 1 from jsonb_each(anterior.itens) a full join jsonb_each(atual) b using(key)
+   where (a.value - 'versao') is distinct from (b.value - 'versao')
+ )) then
+   if p_valores is not null then raise exception 'Itens divergentes. Reconcilie o pedido.'; end if;
+   return jsonb_build_object('divergencia',true);
+ end if;
  mudou:=anterior.revisao is not null and anterior.itens<>atual;
  salvos:=case when mudou then '{}'::jsonb else coalesce(anterior.valores,'{}') end;
  marca:=md5(jsonb_build_array(atual,anterior.revisao)::text);
