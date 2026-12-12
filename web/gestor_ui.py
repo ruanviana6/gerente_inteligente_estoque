@@ -175,8 +175,8 @@ def secao_atencao_hoje(servico: Any, contexto: Any) -> None:
     if dados is not None and not _validar(_validar_contexto, contexto, dados):
         dados = None
     if dados is None:
-        st.caption("A lista de produtos é calculada sob demanda, com o último lote de estoque e vendas autorizado.")
-        if st.button("Ver produtos, motivos e recomendações", key="gestor_carregar", type="primary"):
+        st.caption("Um toque mostra os produtos que pedem atenção, o motivo e o que avaliar. Usa o último estoque e histórico de vendas já sincronizados.")
+        if st.button("Ver o que fazer hoje", key="gestor_carregar", type="primary"):
             with st.spinner("Calculando alertas dos produtos…"):
                 novo = servico.load_inventory("dashboard.view")
             _validar_contexto(contexto, novo.get("_access_context"))

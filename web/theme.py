@@ -16,14 +16,14 @@ Tone = Literal["neutral", "danger", "warning", "success", "info", "brand"]
 Width = int | Literal["stretch", "content"]
 
 PALETTE = {
-    "background": "#101916",
-    "sidebar": "#15221D",
-    "surface": "#1C2B24",
+    "background": "#0B1013",
+    "sidebar": "#10171B",
+    "surface": "#151E24",
     "brand": "#286949",
-    "brand_text": "#A0E2B9",
-    "text": "#EFF6F0",
-    "secondary": "#BCCDC2",
-    "border": "#82998B",
+    "brand_text": "#7CF0C3",
+    "text": "#ECF3F4",
+    "secondary": "#B7C7CC",
+    "border": "#7F969D",
     "danger": "#FFA49F",
     "warning": "#F1C97A",
     "success": "#95D8AD",
@@ -70,8 +70,8 @@ STYLES = """
 }
 [class*="st-key-flatter_surface_"],
 [class*="st-key-flatter_metric_"] {
-    background: #1C2B24;
-    border: 1px solid #405449;
+    background: #151E24;
+    border: 1px solid #2C3C45;
     border-radius: 0.8rem;
     padding: 1rem;
     min-width: 0;
@@ -120,6 +120,19 @@ STYLES = """
     [class*="st-key-flatter_page_header"] h1 { font-size: 1.65rem; }
     [class*="st-key-flatter_surface_"],
     [class*="st-key-flatter_metric_"] { padding: 0.85rem; }
+}
+/* Toque tech: profundidade e realce menta, só em classes do próprio app (sem depender do DOM interno). */
+[class*="st-key-flatter_surface_brand_"] {
+    background: linear-gradient(135deg, #17372B 0%, #151E24 75%);
+    border-color: #286949;
+    box-shadow: 0 0 0 1px rgba(124, 240, 195, 0.10), 0 10px 28px rgba(0, 0, 0, 0.40);
+}
+[class*="st-key-flatter_metric_"], [class*="st-key-flatter_surface_"] {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
+}
+[class*="st-key-flatter_metric_brand_"], [class*="st-key-flatter_surface_brand_"] { border-top-color: #7CF0C3; }
+@media (prefers-reduced-motion: no-preference) {
+    [class*="st-key-flatter_metric_"], [class*="st-key-flatter_surface_"] { transition: border-color 0.2s ease; }
 }
 </style>
 """

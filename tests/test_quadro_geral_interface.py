@@ -32,25 +32,26 @@ def test_quadro_aparece_sem_selecionar_produto(monkeypatch):
     assert any("Todos os produtos do ciclo" in str(e.label) for e in app.expander)
 
 
-def test_sem_aceite_o_quadro_explica_quantos_ficaram_fora(monkeypatch):
+def test_quadro_ja_mostra_os_itens_sem_nenhuma_confirmacao_e_marca_a_incerteza(monkeypatch):
     app, _ = _abrir_reposicao(monkeypatch)
-    assert "ficaram de fora: histórico curto" in _textos(app)
-    assert [m.value for m in app.metric if m.label == "Produtos a repor"] == ["0"]
-
-
-def test_com_aceite_o_quadro_lista_produtos_quantidades_e_motivos_sem_selecionar(monkeypatch):
-    app, _ = _abrir_reposicao(monkeypatch)
-    app.checkbox[0].check().run()
     assert not app.exception
     itens = int(next(m.value for m in app.metric if m.label == "Produtos a repor"))
-    unidades = int(next(m.value for m in app.metric if m.label == "Unidades"))
+    unidades = int(next(m.value for m in app.metric if m.label == "Unidades a solicitar"))
     assert itens > 0 and unidades > 0
+    assert "O que fazer hoje" in _textos(app)
     quadros = [d.value for d in app.dataframe if {"quantidade", "motivo", "urgencia"} <= set(d.value.columns)]
-    assert len(quadros) == 1 and len(quadros[0]) == itens          # a tabela do quadro, sem escolher produto
-    assert "Por que cada item entrou" in _textos(app)
+    assert len(quadros) == 1 and len(quadros[0]) == itens
+    assert quadros[0]["motivo"].str.contains("Estimativa incerta").any()
     legendas = "\n".join(str(c.value) for e in app.expander for c in e.caption)
     assert "Necessidade líquida:" in legendas and "Conciliação:" in legendas
-    assert "ficaram de fora: histórico curto" not in _textos(app)   # aviso some após o aceite
+    assert "ficaram de fora: histórico curto" not in _textos(app)
+
+
+def test_confirmacao_de_incerteza_so_existe_para_exportar_ou_propor(monkeypatch):
+    app, _ = _abrir_reposicao(monkeypatch, ("dashboard.view", "inventory.view", "replenishment.view"))
+    assert not any("estimativa incerta" in str(c.label) for c in app.checkbox)
+    app2, _ = _abrir_reposicao(monkeypatch, PERMISSOES + ("replenishment.export",))
+    assert any("estimativa incerta" in str(c.label) for c in app2.checkbox)
 
 
 def test_editor_de_regras_so_com_permissao_de_parametros(monkeypatch):

@@ -13,12 +13,19 @@ import pandas as pd
 import streamlit as st
 
 from dados import hoje_local
-from reposicao.quadro import fora_por_confirmacao, itens_sem_calculo, montar_quadro, passos, resumo_quadro
+from reposicao.quadro import (
+    fora_por_confirmacao,
+    itens_sem_calculo,
+    montar_quadro,
+    passos,
+    resumo_do_dia,
+    resumo_quadro,
+)
 from reposicao.regras_lote import Alteracao, alteracoes, tabela_regras
 from web.alertas_produto import estado_saldo
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import bloco_previsao, etiquetas_saldo
-from web.theme import metric_card
+from web.theme import metric_card, surface
 
 COLUNAS = ["urgencia", "codigo", "nome", "estoque", "cobertura_dias", "prazo_entrega_dias", "unidades_por_caixa",
            "metodo", "demanda_prazo", "quantidade", "caixas", "solicitar_ate", "chegada", "motivo"]
@@ -139,12 +146,16 @@ def render_quadro_urgencia(servico: Any, contexto: Any, dados: dict, vista: pd.D
     quadro = montar_quadro(projecao, vista, hoje)
     resumo = resumo_quadro(quadro, projecao)
     st.subheader("O que pedir")
+    with surface("quadro_hoje", tone="brand"):
+        st.markdown("**O que fazer hoje**")
+        for frase in resumo_do_dia(quadro, resumo):
+            st.write(frase)
     colunas = st.columns(4, gap="small", wrap=True)
     with colunas[0]:
         metric_card("Produtos a repor", resumo["itens"], key="quadro_itens", width="stretch",
                     note=f"Para cobrir {ciclo} dias")
     with colunas[1]:
-        metric_card("Unidades", resumo["unidades"], key="quadro_unidades", width="stretch",
+        metric_card("Unidades a solicitar", resumo["unidades"], key="quadro_unidades", width="stretch",
                     note="Sem caixa, fica em unidades")
     with colunas[2]:
         metric_card("Caixas", resumo["caixas"], key="quadro_caixas", width="stretch",
