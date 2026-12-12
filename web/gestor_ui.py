@@ -53,6 +53,13 @@ def etiquetas_saldo(estado: str, desatualizado: bool) -> None:
 def render_atualidade(meta: dict | None, calculado_em: object = None) -> str:
     """Mostra o que está atrasado ou incompleto; devolve o pior nível encontrado."""
     sinais = avaliar_atualidade(meta, hoje_local().date(), calculado_em)
+    if not (meta or {}).get("snapshot_date") and not (meta or {}).get("period_end") and any(
+        k.startswith("estoque_direto_") and k.endswith("_ok") and st.session_state.get(k) is True
+        for k in st.session_state
+    ):
+        st.info("O lote analítico ainda não tem datas de saldo e vendas. "
+                "Para os alertas da consulta direta, confira o horário mostrado junto à loja.")
+        return nivel_geral(sinais)
     for sinal in sinais:
         # Dado atrasado não é falha do sistema: aviso (não erro), com ícone próprio para o nível crítico.
         if sinal.nivel == "critico":
