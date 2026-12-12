@@ -4,8 +4,18 @@ create schema private;
 create schema auth;
 create role authenticated;
 create role anon;
+grant usage on schema private to authenticated;
 create function auth.uid() returns uuid language sql as $$select 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid$$;
-create function private.require_permission(text) returns uuid language sql as $$select auth.uid()$$;
+create function private.require_permission(text) returns uuid language plpgsql as $$
+begin
+ if $1 is distinct from 'shipping.manage' or current_setting('teste.papel',true)='negado' then
+   raise insufficient_privilege;
+ end if;
+ if current_setting('teste.papel',true)='outra_org' then
+   return 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'::uuid;
+ end if;
+ return auth.uid();
+end $$;
 create table private.expedicoes(organization_id uuid,source_id uuid,loja text,pedido text,despachado_em timestamptz);
 create table public.sync_runs(id uuid default gen_random_uuid(),organization_id uuid,source_id uuid,
  store_id text,period_start date,period_end date,status text,coverage_confirmed boolean,
@@ -28,6 +38,70 @@ insert into sales_line_versions select *,version_id,jsonb_build_object('sku','AB
  'returned_quantity',0,'sale_date',current_date,'status','separating') from sales_lines_current;
 
 \ir ../../supabase/migrations/20261212000100_conferencia_itens.sql
+\ir ../../supabase/migrations/20261212000200_expedicao_origem.sql
+
+-- Os dois pontos de entrada públicos usam as permissões do chamador.
+do $$
+begin
+ if exists(select from pg_proc where pronamespace='public'::regnamespace and prosecdef)
+ then raise exception 'Função pública privilegiada'; end if;
+end $$;
+
+set role anon;
+do $$
+begin
+ begin
+   perform public.expedicao_origem();
+   raise exception 'Acesso anônimo à origem';
+ exception when insufficient_privilege then null; end;
+ begin
+   perform public.expedicao_itens(null,'L','P');
+   raise exception 'Acesso anônimo aos itens';
+ exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+
+set role authenticated;
+set teste.papel='negado';
+do $$
+begin
+ begin
+   perform public.expedicao_origem();
+   raise exception 'Origem sem permissão';
+ exception when insufficient_privilege then null; end;
+ begin
+   perform public.expedicao_itens(null,'L','P');
+   raise exception 'Itens sem permissão';
+ exception when insufficient_privilege then null; end;
+end $$;
+set teste.papel='outra_org';
+do $$
+begin
+ if public.expedicao_origem()<>'sem_fonte' then raise exception 'Origem de outra organização'; end if;
+ begin
+   perform public.expedicao_itens('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','L','P');
+   raise exception 'Pedido de outra organização';
+ exception when raise_exception then
+   if sqlerrm <> 'Pedido fora da fila' then raise; end if;
+ end;
+end $$;
+set teste.papel='operador';
+do $$
+declare u uuid:='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'; d jsonb;
+begin
+ if public.expedicao_origem()<>'com_linhas' then raise exception 'Origem inacessível'; end if;
+ d:=public.expedicao_itens(u,'L','P');
+ perform public.expedicao_itens(u,'L','P',d->>'revisao','{"1":1,"2":0}');
+ if public.expedicao_itens(u,'L','P')->'salvos' is distinct from '{"1":1,"2":0}'::jsonb
+ then raise exception 'Gravação autorizada falhou'; end if;
+ begin
+   perform 1 from private.conferencia_itens;
+   raise exception 'Leitura direta da tabela';
+ exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+-- Isola o caso sem conferência prévia da regressão de sincronização.
+delete from private.conferencia_itens;
 
 do $$
 declare u uuid:=auth.uid(); r text; d jsonb;

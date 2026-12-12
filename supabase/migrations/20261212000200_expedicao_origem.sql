@@ -1,6 +1,6 @@
 -- Só revela o estado da alimentação da organização autorizada.
 begin;
-create function public.expedicao_origem() returns text
+create function private.expedicao_origem() returns text
 language plpgsql stable security definer set search_path='' as $$
 declare org uuid:=private.require_permission('shipping.manage'); resultado text;
 begin
@@ -17,6 +17,13 @@ begin
    else 'sem_carga' end into resultado;
  return resultado;
 end $$;
+revoke all on function private.expedicao_origem() from public,anon;
+grant execute on function private.expedicao_origem() to authenticated;
+
+create function public.expedicao_origem() returns text
+language sql stable security invoker set search_path='' as $$
+ select private.expedicao_origem();
+$$;
 revoke all on function public.expedicao_origem() from public,anon;
 grant execute on function public.expedicao_origem() to authenticated;
 commit;

@@ -9,7 +9,7 @@ create table private.conferencia_itens (
 alter table private.conferencia_itens enable row level security;
 revoke all on private.conferencia_itens from public, anon, authenticated;
 
-create function public.expedicao_itens(p_fonte uuid,p_loja text,p_pedido text,
+create function private.expedicao_itens(p_fonte uuid,p_loja text,p_pedido text,
  p_revisao text default null,p_valores jsonb default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare
@@ -92,6 +92,14 @@ begin
  end if;
  return meta || jsonb_build_object('itens',atual,'salvos',salvos,'revisao',marca,'mudou',mudou);
 end $$;
+revoke all on function private.expedicao_itens(uuid,text,text,text,jsonb) from public,anon;
+grant execute on function private.expedicao_itens(uuid,text,text,text,jsonb) to authenticated;
+
+create function public.expedicao_itens(p_fonte uuid,p_loja text,p_pedido text,
+ p_revisao text default null,p_valores jsonb default null) returns jsonb
+language sql security invoker set search_path='' as $$
+ select private.expedicao_itens(p_fonte,p_loja,p_pedido,p_revisao,p_valores);
+$$;
 revoke all on function public.expedicao_itens(uuid,text,text,text,jsonb) from public,anon;
 grant execute on function public.expedicao_itens(uuid,text,text,text,jsonb) to authenticated;
 
@@ -101,7 +109,7 @@ declare dados jsonb;
 begin
  if new.organization_id is distinct from private.require_permission('shipping.manage')
  then raise exception 'Organização inválida'; end if;
- dados:=public.expedicao_itens(new.source_id,new.loja,new.pedido);
+ dados:=private.expedicao_itens(new.source_id,new.loja,new.pedido);
  if nullif(dados->'itens','{}'::jsonb) is null or exists(
    select from jsonb_each(dados->'itens') i
    where (dados->'salvos'->i.key) is distinct from (i.value->'qtd'))
