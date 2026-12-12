@@ -56,6 +56,8 @@ Custos ficam em tabela separada e exigem **finance.view**. O navegador não conc
 
 ## Começar com segurança
 
+Agente de IA: leia [AGENTS.md](AGENTS.md) e rode `python scripts/verificar_agente.py`. Comandos, publicação e o que só o dono liga no GitHub estão em [docs/COMANDOS.md](docs/COMANDOS.md), [docs/PUBLICACAO.md](docs/PUBLICACAO.md) e [docs/PERMISSOES_GITHUB.md](docs/PERMISSOES_GITHUB.md).
+
 Na implantação atual, a conta Master e os Secrets existentes foram preservados. Os passos de criação abaixo servem à instalação inicial; não recrie a conta nem troque os segredos para acessar a atualização.
 
 O [guia de configuração e publicação](docs/CONFIGURACAO_WEB.md) detalha a instalação inicial:
