@@ -1,0 +1,24 @@
+name: Tarefa técnica
+description: Melhoria que um agente pode executar sem mudar a regra comercial
+title: "Tarefa: "
+labels: []
+body:
+  - type: textarea
+    attributes:
+      label: Resultado esperado
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Fora do escopo
+      description: Em especial escrita no GestãoClick, Secrets e produção.
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Pode ir a produção nesta tarefa?
+      options:
+        - "Não"
+        - "Sim, depois da CI verde"
+    validations:
+      required: true
