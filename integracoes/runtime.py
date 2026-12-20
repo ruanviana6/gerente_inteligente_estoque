@@ -18,9 +18,11 @@ from integracoes.gestaoclick import (
     GestaoClickConfig,
     MapaDocumentoGestaoClick,
     MapaLinhaGestaoClick,
+    MapaVendasNativasGestaoClick,
     TransporteConsulta,
     normalizar_documentos,
     normalizar_linhas,
+    normalizar_vendas_nativas,
     parse_json_seguro,
 )
 from sincronizacao.periodos import validar_periodo
@@ -67,7 +69,7 @@ class GestaoClickReader:
 
     config: GestaoClickConfig
     _contrato: ContratoGestaoClick
-    _mapa: MapaDocumentoGestaoClick | MapaLinhaGestaoClick
+    _mapa: MapaDocumentoGestaoClick | MapaLinhaGestaoClick | MapaVendasNativasGestaoClick
     _period_filters: Mapping[str, str]
     _fixed_filters: Mapping[str, str]
     _transport: TransporteConsulta | None = None
@@ -90,7 +92,12 @@ class GestaoClickReader:
                    self._period_filters["end"]: last.isoformat()}
         client = GestaoClickClient(self.config, self._contrato, self._transport)
         response = client.consultar("vendas", filters)
-        normalizer = normalizar_documentos if isinstance(self._mapa, MapaDocumentoGestaoClick) else normalizar_linhas
+        if isinstance(self._mapa, MapaVendasNativasGestaoClick):
+            normalizer = normalizar_vendas_nativas
+        elif isinstance(self._mapa, MapaDocumentoGestaoClick):
+            normalizer = normalizar_documentos
+        else:
+            normalizer = normalizar_linhas
         rows = normalizer(response.registros, self._mapa, self.config.source_id, self.config.store_id)
         if any(not first.isoformat() <= row["sale_date"] <= last.isoformat() for row in rows):
             raise ContratoInvalido("A origem retornou vendas fora do período; confira os filtros no contrato.")
@@ -144,8 +151,13 @@ def build_reader(
         fields = _fields(field_map["fields"])
         keys = fields.keys()
         mapa = MapaLinhaGestaoClick(fields, statuses)
+    elif mode == "native_vendas":
+        if set(field_map) != {"mode"}:
+            raise ContratoInvalido("Mapa native_vendas não aceita chaves adicionais.")
+        keys = _REQUIRED_FIELDS
+        mapa = MapaVendasNativasGestaoClick(statuses)
     else:
-        raise ContratoInvalido("O mapa de campos deve definir mode documents ou lines.")
+        raise ContratoInvalido("O mapa de campos deve definir mode documents, lines ou native_vendas.")
     if not _REQUIRED_FIELDS.issubset(keys):
         raise ContratoInvalido("O mapa não contém todos os campos obrigatórios da análise.")
     period = _json(values, "GESTAOCLICK_PERIOD_FILTERS_JSON")
