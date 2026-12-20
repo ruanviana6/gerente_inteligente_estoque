@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -13,7 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from integracoes.configuration import contract_fingerprint
-from integracoes.gestaoclick import TransporteConsulta, TransporteHTTPS
+from integracoes.gestaoclick import ContratoInvalido, GestaoClickError, TransporteConsulta, TransporteHTTPS
 from integracoes.runtime import GestaoClickReader, build_reader
 from sincronizacao.periodos import validar_periodo
 from sincronizacao.service import reconcile
@@ -151,6 +152,7 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
     """
     deadline = clock() + MAX_JOB_SECONDS
     claim_token = None
+    stage = "claim"
 
     def step(job: dict, action: str, payload: dict | None = None):
         """Encaminha somente ações fechadas e respeita o prazo antes de cada RPC."""
@@ -178,18 +180,24 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         # encaminhar identificadores arbitrários de uma resposta incompleta.
         if isinstance(raw, dict):
             claim_token = _uuid(raw.get("claim"))
+        stage = "validate_job"
         job = _validar_trabalho(raw, config)
+        stage = "authorize"
         authorize(job)
         if job.get("completed_run") is not None:
             _validar_resultado(job["completed_run"], job, completed=True)
             finish(job)
             return {"status": "completed", "resumed": True}
+        stage = "read"
         reader = replace(config.reader, _transport=_TransporteComPrazo(config.reader._transport, clock, deadline))
-        rows, quantity = reconcile(reader.read(job["start"], job["end"]), job["source_id"],
+        raw_rows = reader.read(job["start"], job["end"])
+        stage = "reconcile"
+        rows, quantity = reconcile(raw_rows, job["source_id"],
                                    job["store_id"], job["start"], job["end"])
         rows.sort(key=lambda row: (row["document_id"], row["line_id"]))
         content_hash = sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"),
                             ensure_ascii=False, allow_nan=False).encode("utf-8")).hexdigest()
+        stage = "begin"
         run = step(job, "begin", {"p_source_id": job["source_id"], "p_store_id": job["store_id"],
                    "p_request_key": job["request_key"], "p_period_start": job["start"], "p_period_end": job["end"],
                    "p_expected_rows": len(rows), "p_expected_quantity": str(quantity), "p_content_hash": content_hash})
@@ -202,16 +210,23 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         if run.get("status") not in {"staging", "previewed"}:
             raise SyncJobError("O estado do lote não permite preparar a sincronização.")
         control = {"p_run_id": _uuid(run.get("id")), "p_claim_token": _uuid(run.get("claim_token"))}
+        stage = "stage"
         for offset in range(0, len(rows), 100):
             step(job, "stage", {**control, "p_page": offset // 100 + 1, "p_rows": rows[offset:offset + 100]})
+        stage = "preview"
         preview = step(job, "preview", control)
         _validar_resultado(preview, job, completed=False, count=len(rows), quantity=quantity, control=control)
         authorize(job)
+        stage = "commit"
         completed = step(job, "commit", {**control, "p_coverage_confirmed": False})
         _validar_resultado(completed, job, completed=True, count=len(rows), quantity=quantity, control=control)
+        stage = "finish"
         finish(job)
         return {"status": "completed", "resumed": False}
-    except Exception:
+    except Exception as exc:
+        # Registra apenas estágio, tipo e mensagem fixa interna (sem tokens/PII).
+        safe_reason = str(exc)[:180] if isinstance(exc, (ContratoInvalido, GestaoClickError, SyncJobError, ValueError)) else ""
+        print(json.dumps({"diag_stage": stage, "diag_type": type(exc).__name__, "diag_reason": safe_reason}, ensure_ascii=False), file=sys.stderr)
         # Mensagem externa pode conter tokens, PII ou parâmetros. Nada disso é
         # impresso, retornado ou enviado ao banco. Falha ao registrar fail mantém
         # o lease até expirar; a mesma janela será retomada sem avanço antecipado.
