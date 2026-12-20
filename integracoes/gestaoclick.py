@@ -729,3 +729,109 @@ def normalizar_documentos(
             }})
     campos = {name: (name,) for name in set(mapa.campos_documento) | set(mapa.campos_linha)}
     return normalizar_linhas(flat, MapaLinhaGestaoClick(campos, mapa.status), source_id, store_id)
+
+
+@dataclass(frozen=True, repr=False)
+class MapaVendasNativasGestaoClick:
+    """Adapta o payload nativo GET /vendas do GestãoClick (data[].produtos[].produto).
+
+    Permite sincronização real mesmo quando a API não devolve line_id, sku,
+    returned_quantity, loja_id em cada linha ou source_updated_at.
+    Mantém os modos estritos documents e lines inalterados.
+    """
+
+    status: Mapping[str, str]
+
+
+def normalizar_vendas_nativas(
+    documentos: tuple[dict, ...] | list[dict],
+    mapa: MapaVendasNativasGestaoClick,
+    source_id: str,
+    store_id: str,
+) -> list[dict]:
+    """Normaliza documentos nativos de GET /vendas sem coletar dados pessoais.
+
+    Gera line_id determinístico por documento/produto/variação/índice, usa
+    produto_id (com variação, quando > 0) como fallback de sku e assume
+    returned_quantity = 0.0 quando a origem não informar devolução na linha.
+    """
+    from datetime import date, datetime
+    from zoneinfo import ZoneInfo
+
+    source_id, store_id = _id(source_id), _id(store_id)
+    valid_status = {"potential", "separating", "completed", "cancelled", "returned", "unknown"}
+    if not mapa.status or set(mapa.status.values()) - valid_status:
+        raise ContratoInvalido("Mapa de status precisa ser conferido com a conta.")
+
+    hoje = datetime.now(ZoneInfo("America/Fortaleza")).date()
+    result: list[dict] = []
+    seen: set[tuple[str, str, str, str]] = set()
+
+    for document in documentos:
+        if not isinstance(document, dict):
+            raise ContratoInvalido("Documento de venda inválido.")
+        doc_store = document.get("loja_id")
+        if doc_store is not None and str(doc_store).strip() and _id(doc_store) != store_id:
+            raise ContratoInvalido("Registro de loja diferente da fonte autorizada.")
+        document_id = _id(document.get("id"))
+        raw_status = document.get("situacao_id")
+        status = mapa.status.get(str(raw_status)) if raw_status is not None else None
+        if status is None:
+            raise ContratoInvalido("Status da origem não conferido; venda não inferida.")
+        raw_date = document.get("data")
+        try:
+            day = date.fromisoformat(raw_date)
+        except (TypeError, ValueError):
+            raise ContratoInvalido("Data da venda inválida na origem.") from None
+        if day.isoformat() != raw_date or day > hoje:
+            raise ContratoInvalido("Data da venda precisa seguir AAAA-MM-DD.")
+        produtos = document.get("produtos")
+        if not isinstance(produtos, list) or not produtos:
+            raise ContratoInvalido("Documento sem itens verificáveis; reconcilie a origem.")
+        if len(result) + len(produtos) > 20000:
+            raise ContratoInvalido("Quantidade de linhas excede o limite de sincronização.")
+
+        for index, wrapper in enumerate(produtos, start=1):
+            item = wrapper.get("produto") if isinstance(wrapper, dict) else None
+            if not isinstance(item, dict):
+                raise ContratoInvalido("Item de venda inválido.")
+            product_id = _id(item.get("produto_id"))
+            raw_var = item.get("variacao_id")
+            var_id = str(raw_var).strip() if raw_var is not None else ""
+            if var_id in ("", "0"):
+                var_suffix = "0"
+                default_sku = product_id
+            else:
+                var_suffix = _id(var_id)
+                default_sku = f"{product_id}-{var_suffix}"
+            raw_sku = item.get("codigo_produto") or item.get("sku")
+            sku = _id(raw_sku) if raw_sku not in (None, "") else default_sku
+            quantity = _quantidade(item.get("quantidade"))
+            raw_ret = item.get("quantidade_devolvida")
+            returned = _quantidade(raw_ret) if raw_ret not in (None, "") else 0.0
+            if returned > quantity:
+                raise ContratoInvalido("Devolução excede a quantidade da linha.")
+            line_id = _id(f"{document_id}:{product_id}:{var_suffix}:{index}")
+            raw_name = item.get("nome_produto")
+            product_name = _texto(raw_name, 300).strip() if isinstance(raw_name, str) and raw_name.strip() else f"SKU {sku} (nome indisponível)"
+            key = (source_id, store_id, document_id, line_id)
+            if key in seen:
+                raise ContratoInvalido("Linha duplicada entre páginas; reconcilie a origem.")
+            seen.add(key)
+            line: dict[str, Any] = {
+                "document_id": document_id,
+                "line_id": line_id,
+                "product_id": product_id,
+                "sku": sku,
+                "source_id": source_id,
+                "store_id": store_id,
+                "sale_date": day.isoformat(),
+                "status": status,
+                "quantity": quantity,
+                "returned_quantity": returned,
+                "product_name": product_name,
+                "category": "",
+                "supplier": "",
+            }
+            result.append(line)
+    return result
