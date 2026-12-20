@@ -126,11 +126,11 @@ def test_native_vendas_rejeita_loja_divergente():
         reader.read("2026-12-14", "2026-12-20")
 
 
-def test_native_vendas_rejeita_situacao_nao_mapeada():
+def test_native_vendas_classifica_situacao_nao_mapeada_como_unknown():
     transport = TransporteNativoFicticio([sample_native_doc(situacao_id="1111111")])
     reader = build_reader(native_secrets(), transport)
-    with pytest.raises(ContratoInvalido):
-        reader.read("2026-12-14", "2026-12-20")
+    rows = reader.read("2026-12-14", "2026-12-20")
+    assert all(row["status"] == "unknown" for row in rows)
 
 
 def test_native_vendas_rejeita_data_fora_do_periodo():
