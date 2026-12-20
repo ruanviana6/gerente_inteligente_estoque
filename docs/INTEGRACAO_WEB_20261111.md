@@ -50,24 +50,57 @@ Secrets. Um checksum dos atributos estáveis do Master permite conferir sua
 preservação. O teste completo de pg_dump/pg_restore usa somente dados fictícios
 em PostgreSQL descartável, nunca dados reais no GitHub Actions.
 
-As migrações pendentes do código são: snapshots por lote, sincronização de vendas,
-Central de Acessos, regras de reposição e Inteligência Comercial. A aplicação
-produtiva e o resultado de cada etapa devem ser registrados depois da execução.
-Não restaurar backup por cima de dados novos nem executar DROP/purge automático.
+Foram aplicadas no projeto existente as migrações de snapshots por lote,
+sincronização de vendas, Central de Acessos, regras de reposição e Inteligência
+Comercial. Depois, a migração aditiva `20261111122840_sessoes_persistentes.sql`
+foi aplicada para permitir retomada do login. O histórico contém dez migrações,
+com as versões alinhadas aos arquivos do repositório.
+
+Antes da última migração, um segundo backup cifrado cobriu as 37 tabelas
+`public/private`, com 1.015 registros. A decifragem e a reconstrução tipificada
+foram exatas. Após a migração, todas as 37 tabelas anteriores permaneceram
+idênticas e o checksum dos atributos protegidos do Master/Auth foi preservado.
+A nova tabela de sessões tem RLS ativa e não permite leitura direta por `anon`
+ou `authenticated`. Não restaurar backup por cima de dados novos nem executar
+DROP/purge automático.
 
 ## Verificação e limites
 
-O ambiente local não permite abrir sockets, portanto o teste HTTP do Streamlit
-falha com PermissionError. Também não contém scikit-learn. Os testes de HTTP, ML,
-Auth real, PostgreSQL, navegador e dependências são executados no GitHub Actions,
-com versões fixadas e dados fictícios. Um teste ignorado localmente não é contado
-como aprovado. Consultar os checks do PR da integração para o resultado conjunto.
+A integração foi incorporada à branch publicada pelos PRs #16, #17 e #18. No head
+`0fb0b94`, o GitHub Actions aprovou 871 testes e 66 subtestes em Python 3.11/3.12,
+Ruff, dependências, PostgreSQL/RLS/restauração e sete testes de Auth/PostgREST
+reais em ambiente descartável. Os testes de ML usam scikit-learn instalado no CI.
+O Chromium aprovou retomada após F5, reabertura de aba, isolamento de navegadores,
+Sair, conta desativada, opção desmarcada e F5 no celular. São validações com dados
+fictícios; não representam login Master em produção. Referências:
+https://github.com/ruanviana6/gerente_inteligente_estoque/actions/runs/43031175890
+e https://github.com/ruanviana6/gerente_inteligente_estoque/actions/runs/43031175853.
 
-Na primeira observação anônima, o domínio respondeu HTTP 200, mas não exibiu o
-login da aplicação ao navegador de teste. Isso não comprova publicação funcional.
-É necessário observar o marcador da versão e validar os fluxos autenticados no
-domínio. O proprietário pode precisar permitir acesso pela conta do Streamlit ou
-efetuar o login, pois credenciais e sessão Master não são compartilhadas no chat.
+A checagem independente do domínio identificou a moldura do Streamlit Cloud:
+o aplicativo está no iframe da mesma origem em `/~/+/`. O verificador foi
+corrigido para observar esse quadro e possui regressões que rejeitam marcadores
+em origens de terceiros. A falha do script externo de analytics da plataforma
+não é usada como evidência de falha da aplicação.
+
+Inicialmente o processo do Streamlit ainda servia o código antigo. A hospedagem
+informou `isOwner=false` para a sessão disponível, sem acesso para reiniciar o
+processo. O proprietário executou Reboot app e confirmou o reinício no chat.
+Não foi preciso mudar branch, recriar o aplicativo ou editar Secrets.
+
+Em 11/11/2026 às 13:47:32 UTC, o navegador do GitHub Actions observou o release
+`web-integrada-20261111.2` no domínio real. Uma segunda execução independente no
+Chromium do ambiente confirmou o mesmo release e a opção de manter acesso. Ambas
+validaram login em 1440 e 390 pixels, ausência de rolagem horizontal, nenhuma
+tabela/indicador sem autenticação e recusa de uma credencial fictícia inexistente.
+A logo como imagem e a paleta clara também foram conferidas nas capturas.
+Resultado e capturas anônimas estão no artefato `verificacao-publicada`:
+https://github.com/ruanviana6/gerente_inteligente_estoque/actions/runs/43031780655.
+O resumo sem dados pessoais está em `evidencias/publicacao-20261111.json`.
+
+Isso comprova a atualização da aplicação e esses fluxos públicos. Não representa
+login Master ou validação de operações com dados empresariais na URL. Sessão,
+senha e Secrets do proprietário não foram solicitados nem compartilhados. A
+versão integrada está pronta para a auditoria independente da Issue #3.
 
 Clientes/cidades reais e ML produtivo dependem do OpenAPI autorizado, finalidade
 LGPD, histórico confirmado e auditoria. A conta Master existente não é recriada.

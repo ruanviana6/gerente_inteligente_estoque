@@ -10,13 +10,18 @@ from typing import Any
 
 import streamlit as st
 
+from web.browser_session import STATE_KEYS, incoming_ticket, render_browser_cookie, set_browser_cookie
 from web.commercial_page import comercial
 from web.errors import AppError, AuthenticationError, AuthorizationError, ConfigurationError
-from web.integration_page import integracoes
-from web.pages import PAGES, _administracao
+from web.expedicao import expedicao
+from web.fiscal_page import fiscal
+from web.pages import ADMIN_PERMISSIONS, PAGES, _administracao
 from web.release import RELEASE
+from web.reposicao_operacao import instalar as _instalar_reposicao
 from web.telemetry import measure, performance_scope
 from web.theme import apply_theme, brand_header, page_header, surface
+
+_instalar_reposicao()
 
 
 def _perfil(contexto: Any, campo: str) -> Any:
@@ -34,18 +39,22 @@ def _assinatura(contexto: Any) -> tuple:
 def _limpar_apresentacao(servico: Any) -> None:
     """Descarta widgets e seleções sem substituir a autenticação desta sessão."""
     for chave in list(st.session_state):
-        if st.session_state[chave] is not servico:
+        if st.session_state[chave] is not servico and chave not in STATE_KEYS:
             del st.session_state[chave]
 
 
 def _encerrar_sessao(servico: Any) -> None:
     """Revoga a sessão e sempre remove o estado local, mesmo sem rede."""
+    aviso = None
     try:
         servico.auth.logout()
     except AppError:
-        pass
+        aviso = "Acesso encerrado neste navegador. Não foi possível confirmar a revogação remota; confira sua conexão."
     finally:
         st.session_state.clear()
+        set_browser_cookie(None)
+        if aviso:
+            st.session_state["_auth_notice"] = aviso
 
 
 @st.fragment(run_every="20s")
@@ -66,8 +75,6 @@ def _vigiar_autorizacao(servico: Any, assinatura: tuple, execucao: int) -> None:
         st.session_state["_auth_notice"] = "Sua sessão não está autorizada. Entre novamente ou procure o Master."
         st.rerun(scope="app")
     except AppError:
-        # Uma falha de confirmação provoca rerun completo: conteúdo antigo é
-        # removido e a entrada só volta a desenhar dados após confirmar o acesso.
         st.rerun(scope="app")
     if _assinatura(contexto) != assinatura:
         _limpar_apresentacao(servico)
@@ -116,12 +123,21 @@ def _login(servico: Any) -> None:
         with st.form("login", clear_on_submit=True):
             email = st.text_input("E-mail", max_chars=254, autocomplete="email")
             senha = st.text_input("Senha", type="password", autocomplete="current-password")
+            lembrar = st.checkbox("Manter acesso neste navegador por até 30 dias", value=True)
+            st.caption("Use esta opção apenas em um dispositivo pessoal. Sair encerra o acesso.")
             entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
         if entrar:
             try:
                 with st.spinner("Confirmando acesso…"):
-                    servico.auth.login(email, senha)
+                    contexto = servico.auth.login(email, senha)
                 _limpar_apresentacao(servico)
+                if lembrar and contexto is not None and hasattr(servico.auth, "remember_browser"):
+                    try:
+                        set_browser_cookie(servico.auth.remember_browser())
+                    except AppError:
+                        st.session_state["_persistence_notice"] = "Você entrou, mas não foi possível lembrar este navegador. Seu acesso nesta aba continua válido."
+                else:
+                    set_browser_cookie(None)
                 st.rerun()
             except AppError:
                 st.error("Não foi possível entrar. Confira os dados e se sua conta está autorizada.")
@@ -144,6 +160,7 @@ def _conta(servico: Any, contexto: Any) -> None:
             try:
                 servico.auth.change_password(nova)
                 _limpar_apresentacao(servico)
+                set_browser_cookie(None)
                 st.session_state["_auth_notice"] = "Senha atualizada. Entre novamente para continuar."
                 st.rerun()
             except AppError:
@@ -208,15 +225,29 @@ def _area_autenticada(servico: Any) -> None:
     execucao = st.session_state.get("_render_execution", 0) + 1
     st.session_state["_render_execution"] = execucao
     permitidas = {nome: handler for nome, (permissao, handler) in PAGES.items() if contexto.can(permissao)}
-    if ("Reposição Inteligente" in PAGES and contexto.can("trends.view")
-            and not contexto.can("replenishment.view")):
+    if contexto.can("decisions.write") and "Reposição Inteligente" in PAGES:
         permitidas["Reposição Inteligente"] = PAGES["Reposição Inteligente"][1]
-    if contexto.can("trends.view") or contexto.can("commercial.view"):
+    if (contexto.can("trends.view") or contexto.can("commercial.view")) and "Inteligência Comercial" not in permitidas:
         permitidas["Inteligência Comercial"] = comercial
-    if _perfil(contexto, "role") == "Master":
+    if contexto.can("fiscal.view"):
+        permitidas["Automação / Notas Fiscais"] = fiscal
+    if contexto.can("shipping.manage"):
+        permitidas["Expedição"] = expedicao
+    ordem = ["Visão Geral", "Estoque", "Reposição Inteligente", "Inteligência Comercial", "Expedição", "Automação / Notas Fiscais", "Relatórios"]
+    permitidas = {nome: permitidas[nome] for nome in ordem if nome in permitidas}
+    if _perfil(contexto, "role") == "Master" or any(contexto.can(p) for p in ADMIN_PERMISSIONS):
         permitidas["Administração"] = _administracao
-        if contexto.can("integrations.manage"):
-            permitidas["Integrações"] = integracoes
+    if st.session_state.get("_pagina") == "Painel":
+        st.session_state["_pagina"] = "Visão Geral"
+    anterior = st.session_state.get("_pagina")
+    destinos_antigos = {"Importação": "Importação manual / DEMO", "Regras de Reposição": "Regras de Reposição",
+                       "Auditoria": "Auditoria", "Integrações": "Integrações"}
+    if anterior in destinos_antigos and "Administração" in permitidas:
+        st.session_state["admin_area"] = destinos_antigos[anterior]
+        st.session_state["_pagina"] = "Administração"
+    elif anterior == "Acompanhamento de Ações" and "Reposição Inteligente" in permitidas:
+        st.session_state["reposicao_area"] = "Acompanhamento de Ações"
+        st.session_state["_pagina"] = "Reposição Inteligente"
     with st.sidebar, st.container(key="flatter_sidebar"):
         brand_header(compact=True)
         if permitidas:
@@ -234,7 +265,6 @@ def _area_autenticada(servico: Any) -> None:
         with measure("render"):
             permitidas[pagina](servico, contexto)
     except (AuthenticationError, AuthorizationError):
-        # Remove inclusive conteúdo desenhado antes de uma revogação concorrente.
         _encerrar_sessao(servico)
         st.session_state["_auth_notice"] = "Acesso negado. Sua sessão ou suas permissões mudaram. Entre novamente."
         st.rerun()
@@ -251,6 +281,7 @@ def run_app(service_factory: Callable | None = None) -> None:
         with measure("bootstrap"):
             apply_theme()
             st.html(f'<span hidden data-flatter-release="{RELEASE}"></span>')
+            render_browser_cookie()
             if service_factory is None:
                 from web.service import create_service
 
@@ -263,6 +294,25 @@ def run_app(service_factory: Callable | None = None) -> None:
                 st.caption("Consulte o guia de publicação do repositório. Não informe credenciais no chat ou no GitHub.")
                 return
         with st.container(key="flatter_app"), servico.execution():
+            if servico.auth.session is None and hasattr(servico.auth, "restore_browser"):
+                try:
+                    ticket = incoming_ticket()
+                    if ticket:
+                        with st.spinner("Retomando seu acesso…"):
+                            servico.auth.restore_browser(ticket)
+                except (AuthenticationError, AuthorizationError):
+                    set_browser_cookie(None)
+                    render_browser_cookie()
+                    st.session_state["_auth_notice"] = "Seu acesso lembrado expirou ou foi encerrado. Entre novamente."
+                except AppError:
+                    st.warning("Não foi possível retomar o acesso agora. Tente novamente em instantes.")
+                    if st.button("Tentar retomar o acesso"):
+                        st.session_state.pop("_restore_attempted", None)
+                        st.rerun()
+                    return
+            aviso = st.session_state.pop("_persistence_notice", None)
+            if aviso:
+                st.warning(aviso)
             if servico.auth.session is None:
                 _login(servico)
             else:

@@ -1,3 +1,3 @@
 """Identificador público da versão, sem dados ou configurações da aplicação."""
 
-RELEASE = "web-integrada-20261111.1"
+RELEASE = "flatter-atualidade-quadro-20261209.1"

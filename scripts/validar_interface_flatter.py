@@ -111,7 +111,7 @@ def navegar(pagina, destino: str) -> None:
     # reproduz o toque real e evita forçar uma interação em elemento encoberto.
     grupo.get_by_text(destino, exact=True).click()
     expect(grupo.get_by_role("radio", name=destino, exact=True)).to_be_checked()
-    titulos = {"Painel": "Visão geral", "Estoque": "Estoque e histórico",
+    titulos = {"Visão Geral": "Visão Geral", "Estoque": "Estoque e histórico",
                "Reposição Inteligente": "Reposição Inteligente", "Relatórios": "Relatório mensal",
                "Administração": "Administração"}
     if destino in titulos:
@@ -184,7 +184,7 @@ def entrar(pagina, perfil: str) -> None:
 def conferir_perfil(pagina, perfil: str) -> None:
     """Confirma os menus e valores permitidos para o perfil exibido no navegador."""
     menus = pagina.get_by_role("radiogroup", name="Navegação", exact=True)
-    if perfil != "Master":
+    if perfil in {"Operador", "Visualizador"}:
         assert menus.get_by_role("radio", name="Administração", exact=True, include_hidden=True).count() == 0
     if perfil in {"Operador", "Visualizador"}:
         assert menus.get_by_role("radio", name="Importação", exact=True, include_hidden=True).count() == 0
@@ -192,7 +192,7 @@ def conferir_perfil(pagina, perfil: str) -> None:
         assert pagina.get_by_text("Capital conhecido em estoque", exact=True).count() == 0
     if perfil == "Visualizador":
         assert menus.get_by_role("radio", include_hidden=True).count() == 1
-        assert menus.get_by_role("radio", name="Painel", exact=True, include_hidden=True).count() == 1
+        assert menus.get_by_role("radio", name="Visão Geral", exact=True, include_hidden=True).count() == 1
 
 
 def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito: bool,
@@ -231,14 +231,14 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
                 pagina, f"painel-{largura}", destino, estrito, miniaturas,
             )
             navegar(pagina, "Estoque")
-            pagina.get_by_label("Buscar por nome ou SKU", exact=True).fill("FT-00002")
-            pagina.get_by_label("Buscar por nome ou SKU", exact=True).press("Enter")
+            pagina.get_by_label("Buscar por nome, categoria ou código do produto", exact=True).fill("FT-00002")
+            pagina.get_by_label("Buscar por nome, categoria ou código do produto", exact=True).press("Enter")
             aguardar_tela(pagina)
-            pagina.get_by_text("SKU FT-00002", exact=False).wait_for()
+            pagina.get_by_text("Código do produto: FT-00002", exact=False).wait_for()
             graficos = pagina.get_by_label("Mostrar gráficos do produto", exact=True)
             pagina.get_by_text("Mostrar gráficos do produto", exact=True).click()
             expect(graficos).to_be_checked()
-            pagina.get_by_text("Snapshots registrados", exact=True).wait_for()
+            pagina.get_by_text("Histórico de saldos de estoque", exact=True).wait_for()
             aguardar_tela(pagina)
             pagina.get_by_role("heading", name="Produto fictício 0002", exact=True).scroll_into_view_if_needed()
             resultados["telas"][f"estoque-detalhe-{largura}"] = verificar_layout(
@@ -290,6 +290,9 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
             pagina.goto(base + "?perfil=" + perfil, wait_until="domcontentloaded")
             pagina.get_by_role("button", name="Entrar", exact=True).wait_for()
             entrar(pagina, perfil)
+            if perfil in {"Master", "Administrador"}:
+                pagina.get_by_text("Capital a custo · consulta financeira autorizada", exact=True).click()
+                expect(pagina.get_by_text("Capital conhecido em estoque:", exact=False)).to_be_visible()
             conferir_perfil(pagina, perfil)
             paginas[perfil] = pagina
 
@@ -318,7 +321,7 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
         master.get_by_role("button", name="Sair", exact=True).click()
         master.get_by_role("button", name="Entrar", exact=True).wait_for()
         navegar(paginas["Operador"], "Estoque")
-        assert paginas["Operador"].get_by_label("Buscar por nome ou SKU", exact=True).is_visible()
+        assert paginas["Operador"].get_by_label("Buscar por nome, categoria ou código do produto", exact=True).is_visible()
         conferir_perfil(paginas["Visualizador"], "Visualizador")
         resultados["fluxos"]["logout-isolado-entre-contextos"] = "aprovado"
 

@@ -2,7 +2,7 @@
 
 Criei este projeto para entender melhor o estoque no dia a dia. Saber o saldo de um produto nem sempre é suficiente para decidir quando repor, quanto pedir ou o que merece atenção.
 
-O gerente transforma catálogo, vendas e histórico de disponibilidade em indicadores explicáveis. O GestãoClick continua sendo a fonte operacional oficial da empresa. O conector de consulta está preparado e desativado por padrão. A ativação exige o contrato da conta e autorização; ele nunca pode alterar dados no ERP.
+O gerente transforma catálogo, vendas e histórico de disponibilidade em indicadores explicáveis. O GestãoClick continua sendo a fonte operacional oficial da empresa. O conector analítico de consulta está preparado e desativado por padrão; ele nunca pode alterar dados no ERP. A preparação fiscal funciona exclusivamente em DEMO, por um executor separado. Somente o cadastro futuro da NF-e será permitido na loja Flagship - Flatter, por uma API única compartilhada com a origem FLT Comércio. A emissão é exclusivamente manual no ERP e nunca será executada pela automação.
 
 O desenvolvimento acontece com apoio de IA e Vibe Coding: eu defini o problema e as necessidades da rotina, e a IA ajuda a escrever, revisar e testar o código. O objetivo é ter uma ferramenta útil e aprender Python, SQL, Engenharia de Software, dados e logística. As sugestões continuam dependendo de conferência humana.
 
@@ -10,15 +10,31 @@ O desenvolvimento acontece com apoio de IA e Vibe Coding: eu defini o problema e
 
 A aplicação tem uma única entrada, **app.py**, em Streamlit, com Supabase Auth e PostgreSQL. O projeto Supabase utilizado é o já existente em São Paulo, csiqpzoudruzppfbpqqx. SQLite fica apenas como referência técnica do MVP e suporte aos seus testes de regressão; não armazena os dados da web.
 
-O código da versão web está no [PR #5](https://github.com/ruanviana6/gerente_inteligente_estoque/pull/5), incorporando as correções auditadas do PR #4. O endereço informado pelo proprietário é [estoqueinteligente-flatter.streamlit.app](https://estoqueinteligente-flatter.streamlit.app/). A reformulação Flatter do [PR #7](https://github.com/ruanviana6/gerente_inteligente_estoque/pull/7) foi incorporada à branch web. Esta evolução usa essa base e aguarda revisão, sem publicação automática. Testar a candidata em CI não comprova o funcionamento autenticado desse endereço.
+A aplicação está em [estoqueinteligente-flatter.streamlit.app](https://estoqueinteligente-flatter.streamlit.app/), usando a branch **implementacao/web-supabase**. A versão web preserva as correções auditadas do MVP e reúne Central de Acessos, Reposição Inteligente, Inteligência Comercial e permanência do login, integradas pelos PRs #16, #17 e #18.
 
-## Evolução preparada para revisão
+Na publicação anterior, em 11/11/2026, após o reinício confirmado pelo proprietário, o navegador verificou a versão **web-integrada-20261111.2** no domínio real. A tela de login foi conferida no computador e no celular, uma credencial fictícia inválida foi recusada e nenhum dado ficou exposto sem login. A validação não utilizou a conta Master nem dados empresariais. O [registro da publicação](docs/INTEGRACAO_WEB_20261111.md) separa essa evidência dos testes em ambiente descartável.
 
-A nova área **Inteligência de Vendas** analisa unidades líquidas, pedidos concluídos, crescimento, calendário e produtos comprados juntos. Ela usa `trends.view`, lê somente a cópia autorizada no Supabase e não apresenta faturamento ou custos. Cestas exigem pedidos reais identificados e amostra mínima. Séries curtas mostram variação observada, sem prometer sazonalidade.
+## Análises e integração preparada
 
-O Master pode preparar uma carga DEMO em **Integrações**, conferir a prévia e confirmar a persistência separadamente. O conector GestãoClick aceita apenas GET documentado, com OpenAPI e mapas de campos protegidos. Nenhuma consulta real ao ERP foi executada nesta entrega. Catálogo e saldo do motor continuam usando CSV: a ligação desses campos à API depende do contrato real, sem interpretar uma extração incremental como importação completa.
+A área **Inteligência Comercial** reúne Clientes, Cidades, Produtos Juntos e a análise de Vendas existente. Vendas usa `trends.view` e as novas visões usam suas permissões específicas. As análises leem a cópia autorizada no Supabase e não apresentam faturamento ou custos. Cestas exigem pedidos identificados e amostra mínima. Séries curtas mostram variação observada, sem prometer sazonalidade.
 
-O projeto Supabase foi encontrado `INACTIVE` e, ao final da verificação, estava `ACTIVE_HEALTHY`. A leitura remota confirmou as 16 tabelas atuais com RLS. Migrações novas são testadas em banco descartável e não foram aplicadas ao projeto publicado. Veja [ativação segura](docs/ATIVACAO_GESTAOCLICK.md), [contrato do conector](docs/CONTRATO_GESTAOCLICK.md), [análises](docs/INTELIGENCIA_VENDAS.md) e [evidências da evolução](docs/ENTREGA_EVOLUCAO.md).
+O Master pode preparar uma carga DEMO em **Administração → Integrações**, conferir a prévia e confirmar a persistência separadamente. O conector GestãoClick aceita apenas GET documentado, com OpenAPI ou contrato equivalente conferido na documentação online e mapas de campos protegidos. A mesma tela oferece **Verificar conexão**, uma consulta limitada e separada da importação, vinculada à organização do Master. O diagnóstico não comprova cobertura completa nem funcionamento das análises reais. Catálogo e saldo do motor continuam usando CSV: a ligação desses campos à API depende do contrato real, sem interpretar uma extração incremental como importação completa.
+
+As quatorze migrações foram aplicadas ao projeto Supabase existente após backups cifrados e validação de preservação dos dados e da conta Master. A migração de sincronização automática acrescenta aprovação e execução restrita. Veja [ativação segura do conector](docs/ATIVACAO_GESTAOCLICK.md), [contrato](docs/CONTRATO_GESTAOCLICK.md), [análises de vendas](docs/INTELIGENCIA_VENDAS.md) e [Inteligência Comercial](docs/INTELIGENCIA_COMERCIAL.md). A configuração real fica nos Secrets; ela precisa ser validada antes da primeira carga.
+
+O período de consulta aceita até **732 dias inclusivos**. A [sincronização automática](docs/SINCRONIZACAO_AUTOMATICA.md) usa um executor gratuito no GitHub Actions, independente do navegador. O Master aprova fonte, loja e contrato; cada execução consulta até 30 dias e mantém o progresso no Supabase. O processo recupera atrasos e revisita o histórico sem apagar registros. A ativação exige o contrato conferido e os Secrets próprios do executor. A tela mostra configuração, estado e pausa; não realiza consultas ao ERP durante a navegação.
+
+DEMO agora precisa ser selecionado explicitamente. Ele utiliza uma fonte fictícia separada, com datas e quantidades estáveis, e não comprova conexão com a API. A cobertura integral também não é inferida das cargas automáticas.
+
+O [OpenAPI público localizado em 16/11/2026](docs/CONTRATO_PUBLICO_GESTAOCLICK_20261116.md) revelou diferenças em relação ao contrato genérico dos testes. A paginação foi adaptada, e o Master pode consultar lojas/situações e registrar a fonte sem conhecer IDs previamente. A importação padrão de vendas ainda depende da adaptação de itens, SKUs, devoluções e versões. Não basta preencher os Secrets com nomes de campos: as informações ausentes não são inventadas, e a sincronização real não é apresentada como concluída.
+
+Após escolher a loja conferida, **Conferir amostra de vendas** consulta uma pequena prévia nativa, sem exigir mapas JSON. O Master escolhe até 31 dias e vendas de produtos ou PDV. A prévia mostra documentos, produtos, quantidades e unidades para comparação com o ERP, sem clientes ou valores financeiros. Não converte caixas em unidades automaticamente. Ela desaparece na próxima interação e não é importada, não altera indicadores nem ativa a automação. O limite dessa amostra não muda a janela histórica de 732 dias.
+
+## Interface consolidada e cadastro fiscal DEMO
+
+A navegação reúne Visão Geral, Estoque, Reposição Inteligente, Inteligência Comercial, Automação / Notas Fiscais e Relatórios. Acompanhamento de Ações fica em Reposição. Usuários, regras, importação, integrações e auditoria ficam em Administração, conforme as permissões de cada pessoa.
+
+A aba Automação / Notas Fiscais permite consultar pedidos fictícios, escolher manualmente frete e contribuinte, conferir a prévia e confirmar somente o cadastro da NF-e. Origem: FLT Comércio. Destino: Flagship - Flatter. O modelo usa uma API com lojas distintas. Em andamento exige aprovação identificada. Solicitações únicas, histórico e resultados ficam no Supabase. O executor Edge é isolado, apenas cadastra a nota DEMO e encerra o processo. A emissão é exclusivamente manual no ERP. Não cria venda ou pedido no varejo, baixa XML/PDF ou acessa a API real. Nenhum perfil nãoMaster recebe os novos acessos por padrão. Consulte [o fluxo DEMO e as permissões](docs/FISCAL_DEMO.md), [a validação da revisão atual](docs/VALIDACAO_CADASTRO_20261112.md) e [o checklist da API](docs/CHECKLIST_ATIVACAO_API_GESTAOCLICK.md).
 
 ## O que o aplicativo faz
 
@@ -26,7 +42,7 @@ O projeto Supabase foi encontrado `INACTIVE` e, ao final da verificação, estav
 - Conta Master criada por procedimento administrativo, sem senha padrão e sem promoção pela interface.
 - Perfis Administrador, Operador e Visualizador, com concessões e revogações individuais. Desativação e permissões são verificadas no backend e no banco.
 - Interface Flatter para computador e celular, com menu recolhível, cartões e prioridades que levam aos filtros correspondentes.
-- Painel com indicadores, avisos de qualidade e insights com avanço manual, aproveitando a mesma base autorizada.
+- Visão Geral com até seis indicadores, cinco prioridades e dois gráficos leves, lendo um resumo pré-calculado no Supabase. O Master atualiza os indicadores por ação explícita; mudanças no histórico ou parâmetros sinalizam desatualização.
 - Tabelas paginadas e gráficos do produto carregados quando solicitados.
 - Estoque, filtros por fornecedor, histórico de vendas e snapshots, detalhes do produto e memória do cálculo.
 - Cobertura, risco durante o prazo do fornecedor, reposição, tendências e Curva ABC a custo quando autorizada.
@@ -40,7 +56,9 @@ Custos ficam em tabela separada e exigem **finance.view**. O navegador não conc
 
 ## Começar com segurança
 
-Siga o [guia de configuração e publicação](docs/CONFIGURACAO_WEB.md). Ele detalha:
+Na implantação atual, a conta Master e os Secrets existentes foram preservados. Os passos de criação abaixo servem à instalação inicial; não recrie a conta nem troque os segredos para acessar a atualização.
+
+O [guia de configuração e publicação](docs/CONFIGURACAO_WEB.md) detalha a instalação inicial:
 
 1. Desligar cadastro público e acesso anônimo no Supabase Auth.
 2. Criar sua conta e ativar o Master pelo UUID, no painel administrativo.
@@ -80,12 +98,20 @@ A exportação neutraliza textos que poderiam executar fórmulas em planilhas. D
 | web/downloads.py | Entrega do CSV autorizado à página |
 | web/telemetry.py | Tempos opcionais sem dados identificáveis |
 | web/auth.py / web/api.py | Sessões, Auth e chamadas autorizadas |
+| web/persistent_sessions.py / web/persistent_crypto.py | Retomada do navegador e cifra dos tokens no backend |
 | web/service.py | Coordenação, validação e autorização por operação |
+| reposicao/ | Planejamento de reposição e conversão por embalagem |
+| analytics/commercial*.py | Indicadores comerciais, modelos e processos controlados |
 | dados.py / motor.py / config.py | Validação e cálculos auditados |
+| web/dashboard*.py | Resumo controlado e Visão Geral compacta |
+| web/fiscal_*.py / fiscal/ | Interface, fachada e contrato fiscal DEMO |
+| supabase/functions/fiscal-demo/ | Único executor fiscal operacional, exclusivamente DEMO |
 | web/insights.py / web/reports.py | Insights e relatórios determinísticos |
 | web/email_delivery.py | Fila, simulação e adaptador de envio opcional |
 | supabase/migrations/ | Schema, funções, grants, RLS e histórico de migrações |
 | scripts/run_monthly_reports.py | Agendador externo |
+| sincronizacao/automatic.py / scripts/run_sync.py | Executor restrito de vendas, sem sessão humana |
+| scripts/verificar_publicacao.py | Conferência da versão e do acesso anônimo no domínio real |
 | tests/ | Regressões, serviços, interface e segurança |
 | tests/sql/ | Testes PostgreSQL com rollback |
 | tests/live_supabase.py | Integração com Auth e PostgREST reais em ambiente descartável |
@@ -104,11 +130,11 @@ streamlit run app.py
 
 Ative o ambiente virtual antes de instalar. Configure os Secrets localmente, fora do Git, para acessar o Supabase autorizado. Sem configuração, o aplicativo apresenta instruções e não oferece uma demonstração pública sem login.
 
-O GitHub Actions executa Python 3.11/3.12, Ruff, auditoria de dependências, PostgreSQL 17, backup/restauração e integração local com Supabase. Os resultados comprovados, as limitações e as pendências estão no [registro da entrega](docs/ENTREGA_WEB.md) e nos checks do PR #5. As fixtures do MVP preservam testes anteriores; não são outra aplicação para operação diária.
+O GitHub Actions executa Python 3.11/3.12, Ruff, auditoria de dependências, PostgreSQL 17, backup/restauração e integração local com Supabase. A versão integrada passou por 871 testes Python, 66 subtestes, sete testes de Auth/PostgREST reais e verificações de navegador e desempenho. As fontes e limitações estão no [registro da integração](docs/INTEGRACAO_WEB_20261111.md). As fixtures do MVP preservam testes anteriores; não são outra aplicação para operação diária.
 
 ## Interface e desempenho Flatter
 
-A [documentação da interface](docs/UX_FLATTER.md) explica as cores, a marca em texto e a organização das páginas. O [comparativo de desempenho](docs/DESEMPENHO_FLATTER.md) registra o método, os resultados e os limites das medições com dados fictícios. O motor foi otimizado preservando os resultados e as regras de estoque; nenhuma migração ou configuração produtiva do Supabase foi alterada nesta etapa.
+A interface usa a logo Flatter como imagem e uma paleta clara com terracota e ameixa. A [documentação da interface](docs/UX_FLATTER.md) explica a organização das páginas. O [comparativo de desempenho](docs/DESEMPENHO_FLATTER.md) registra o método, os resultados e os limites das medições com dados fictícios. O motor foi otimizado preservando as regras de estoque; as correções e migrações posteriores estão no registro da integração.
 
 ## Limites e próximos passos
 
@@ -119,6 +145,10 @@ migrações, testes e validação no endereço publicado. A conta Master existen
 preservada. Usuários novos recebem acesso temporário e precisam definir sua
 senha pessoal antes de consultar dados.
 
+O [login pode ser lembrado neste navegador](docs/LOGIN_PERSISTENTE.md) por até
+30 dias. O botão Sair encerra o acesso, e desativação ou redefinição continuam
+bloqueando a retomada. Use a opção somente em um dispositivo pessoal.
+
 A evolução da [Inteligência Comercial](docs/INTELIGENCIA_COMERCIAL.md) reúne clientes,
 cidades e produtos comprados juntos em uma área. A interface consome resultados
 pré-calculados. Os modelos locais são comparados a regras simples em validação
@@ -127,8 +157,31 @@ Clientes e cidades reais aguardam o contrato autorizado da API e a avaliação d
 privacidade. Há medição de ocupação restrita ao Master, resumos incrementais e
 versionamento com reversão, sem exclusão automática de histórico.
 
-O acesso autenticado na URL publicada precisa de validação do proprietário após a revisão e publicação autorizadas da candidata. O envio de e-mail permanece em simulação até autorização e configuração do provedor. O cadastro público deve ser desligado no painel Auth; os testes do ambiente descartável não alteram automaticamente essa configuração externa.
+Os fluxos autenticados foram testados com usuários fictícios e Supabase descartável. A conferência final com a conta real na URL publicada cabe ao proprietário, sem compartilhar senha ou sessão. O envio de e-mail permanece em simulação até autorização e configuração do provedor. O cadastro público deve ser desligado no painel Auth; os testes descartáveis não alteram essa configuração externa.
 
-Depois da implementação e da ativação, será feita a auditoria independente da Issue #3. Dados empresariais só podem ser usados com autorização e validação apropriadas. A ativação real do GestãoClick depende das condições documentadas. NF-e, compras automáticas, sincronização reversa e previsão sazonal avançada continuam fora do escopo.
+A versão web integrada está pronta para a auditoria independente da Issue #3. Dados empresariais só podem ser usados com autorização e validação apropriadas. A ativação real do GestãoClick depende das condições documentadas. Emissão automática de NF-e é permanentemente proibida. Compras automáticas, sincronização reversa e previsão sazonal avançada continuam bloqueadas. O fluxo fiscal DEMO é a preparação atual, não uma homologação da API.
 
 Quero que o projeto economize tempo na rotina e continue simples de entender e manter, sem transformar uma necessidade pessoal em uma infraestrutura desnecessária.
+
+
+### Estado de ativação real (16/11/2026)
+
+O Gerente Flatter opera como aplicação privada. A consulta de amostras do
+GestãoClick foi validada para **vendas de produtos**; **PDV/vendas de balcão
+fica desativado** por decisão da empresa. O cliente analítico somente usa GET.
+
+Amostras conferidas não são importadas. Antes de ativar a carga automática ou
+apresentar indicadores reais de vendas, falta homologar a vinculação de
+produtos/variações ao SKU, devoluções, identidade de itens, atualização de
+documentos, filtro da loja e cobertura dos lotes. O saldo/catálogo de estoque
+ainda dependem da importação atual e não são atualizados por essa prévia.
+O cadastro fiscal real está desabilitado e a emissão de notas permanece manual
+no GestãoClick. Não confunda testes e módulos DEMO com operação homologada.
+
+
+**Prévia adicional para homologação:** em Administração → Integrações,
+o Master pode consultar uma amostra de cinco produtos de uma loja, com códigos
+internos, estoques e variações retornados pelo GestãoClick (somente GET).
+Essa prévia **não** atualiza o saldo do Gerente nem valida automaticamente o
+vínculo com as linhas de venda. A cópia operacional de catálogo e estoque
+continua dependente de adaptação e reconciliação antes da ativação real.

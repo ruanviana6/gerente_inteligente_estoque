@@ -177,6 +177,19 @@ class SupabaseAPI:
             parameters["p_backend_secret"] = self.settings.backend_secret
         return self._request("POST", "/rest/v1/rpc/" + name, parameters, access_token)
 
+    def session_rpc(self, name: str, payload: dict, access_token: str | None = None) -> Any:
+        """Restringe retomada aos RPCs próprios e injeta somente o segredo do servidor."""
+        allowed = {"persistent_register", "persistent_claim", "persistent_finish", "persistent_release", "persistent_forget"}
+        if name not in allowed or not isinstance(payload, dict):
+            raise AuthorizationError("Operação de sessão não permitida.")
+        if not self.settings.backend_secret:
+            raise ConfigurationError("O acesso persistente exige o segredo protegido do backend.")
+        if name in {"persistent_register", "persistent_finish"} and not access_token:
+            raise AuthenticationError("Entre para continuar.")
+        params = dict(payload)
+        params["p_backend_secret"] = self.settings.backend_secret
+        return self._request("POST", "/rest/v1/rpc/" + name, params, access_token)
+
     def _create_auth_user(self, email: str, password: str) -> dict:
         """Usa a chave administrativa somente neste endpoint, após autorização no AuthService."""
         return self._request(
@@ -191,6 +204,14 @@ class SupabaseAPI:
         return self._request("PUT", "/auth/v1/admin/users/" + user_id,
                              {"password": password}, administrative=True)
 
+    def fiscal_demo(self, request_id: str, reconcile: bool, access_token: str):
+        """Invoca somente a função DEMO autenticada, com identidade do funcionário."""
+        if not re.fullmatch(r"[0-9a-f-]{36}", request_id) or type(reconcile) is not bool or not access_token:
+            raise AuthorizationError("Solicitação fiscal inválida.")
+        return self._request("POST", "/functions/v1/fiscal-demo", {
+            "request_id": request_id, "action": "reconcile_demo" if reconcile else "execute_demo",
+        }, access_token)
+
     def job_rpc(self, name: str, payload: dict) -> Any:
         """Limita o worker sem sessão às três funções protegidas pelo segredo dedicado."""
         if name not in {"report_job_claim", "report_job_authorize", "report_job_finish"}:
@@ -199,4 +220,37 @@ class SupabaseAPI:
         if not isinstance(secret, str) or len(secret) < 32:
             raise ConfigurationError("Configure o segredo dedicado do agendador em ambiente protegido.")
         # A credencial do job fica no corpo HTTPS, nunca na URL, nos logs ou no bearer.
+        return self._request("POST", "/rest/v1/rpc/" + name, payload)
+
+    def sync_job_rpc(self, name: str, payload: dict) -> Any:
+        """Restringe a sincronização agendada a duas RPCs e um segredo dedicado.
+
+        Não reutiliza JWT do Master, chave administrativa ou segredo de sessão.
+        O banco vincula o segredo à organização e revalida a autorização em
+        cada etapa; o cliente não permite escolher outro endpoint pelo job.
+        """
+        if name not in {"sync_job_claim", "sync_job_step"} or not isinstance(payload, dict):
+            raise AuthorizationError("Operação não permitida para o agendador de sincronização.")
+        expected = ({"p_secret", "p_contract_hash"} if name == "sync_job_claim" else
+                    {"p_secret", "p_claim", "p_action", "p_payload"})
+        if set(payload) != expected:
+            raise AppError("Parâmetros inválidos para sincronização agendada.")
+        secret = payload["p_secret"]
+        if not isinstance(secret, str) or not re.fullmatch(r"[a-f0-9]{64}", secret):
+            raise ConfigurationError("Configure o segredo dedicado da sincronização em ambiente protegido.")
+        if name == "sync_job_claim":
+            if not isinstance(payload["p_contract_hash"], str) or not re.fullmatch(r"[a-f0-9]{64}", payload["p_contract_hash"]):
+                raise AppError("Contrato de sincronização inválido.")
+        elif (not isinstance(payload["p_claim"], str)
+              or not re.fullmatch(r"[a-f0-9-]{36}", payload["p_claim"])
+              or not isinstance(payload["p_action"], str)
+              or payload["p_action"] not in {"authorize", "begin", "stage", "preview", "commit", "finish", "fail"}
+              or not isinstance(payload["p_payload"], dict)):
+            raise AppError("Etapa de sincronização inválida.")
+        try:
+            size = len(json.dumps(payload, allow_nan=False).encode("utf-8"))
+        except (ValueError, TypeError, OverflowError):
+            raise AppError("Dados inválidos para sincronização agendada.") from None
+        if size > 2 * 1024 * 1024:
+            raise AppError("O lote de sincronização excedeu o limite permitido.")
         return self._request("POST", "/rest/v1/rpc/" + name, payload)

@@ -16,19 +16,19 @@ Tone = Literal["neutral", "danger", "warning", "success", "info", "brand"]
 Width = int | Literal["stretch", "content"]
 
 PALETTE = {
-    "background": "#FBF8F6",
-    "sidebar": "#F4ECE8",
-    "surface": "#FFFFFF",
-    "brand": "#9C4438",
-    "brand_text": "#8B332E",
-    "text": "#2D1C25",
-    "secondary": "#66575F",
-    "border": "#8A727A",
-    "danger": "#AA2737",
-    "warning": "#875900",
-    "success": "#1D705A",
-    "info": "#69417C",
-    "plum": "#61334D",
+    "background": "#0B1013",
+    "sidebar": "#10171B",
+    "surface": "#151E24",
+    "brand": "#286949",
+    "brand_text": "#7CF0C3",
+    "text": "#ECF3F4",
+    "secondary": "#B7C7CC",
+    "border": "#7F969D",
+    "danger": "#FFA49F",
+    "warning": "#F1C97A",
+    "success": "#95D8AD",
+    "info": "#98CCD8",
+    "plum": "#548067",
 }
 
 LOGO_PATH = Path(__file__).resolve().parents[1] / "assets" / "flatter-logo.jpg"
@@ -43,7 +43,7 @@ _BADGE_COLORS = {
 STYLES = """
 <style>
 .st-key-flatter_brand_logo, .st-key-flatter_brand_logo_compact {
-    background: #9C4438;
+    background: #286949;
     border-radius: 0.7rem;
     width: fit-content;
     max-width: 100%;
@@ -60,18 +60,18 @@ STYLES = """
     margin-top: 0.15rem;
     margin-bottom: 0.4rem;
 }
-.st-key-flatter_page_header {
+[class*="st-key-flatter_page_header"] {
     margin-bottom: 0.2rem;
 }
-.st-key-flatter_page_header h1 {
+[class*="st-key-flatter_page_header"] h1 {
     letter-spacing: -0.025em;
     text-wrap: balance;
     overflow-wrap: anywhere;
 }
 [class*="st-key-flatter_surface_"],
 [class*="st-key-flatter_metric_"] {
-    background: #FFFFFF;
-    border: 1px solid #E7DAD8;
+    background: #151E24;
+    border: 1px solid #2C3C45;
     border-radius: 0.8rem;
     padding: 1rem;
     min-width: 0;
@@ -82,15 +82,15 @@ STYLES = """
     border-top-width: 3px;
 }
 [class*="st-key-flatter_metric_danger_"],
-[class*="st-key-flatter_surface_danger_"] { border-top-color: #AA2737; }
+[class*="st-key-flatter_surface_danger_"] { border-top-color: #FFA49F; }
 [class*="st-key-flatter_metric_warning_"],
-[class*="st-key-flatter_surface_warning_"] { border-top-color: #875900; }
+[class*="st-key-flatter_surface_warning_"] { border-top-color: #F1C97A; }
 [class*="st-key-flatter_metric_success_"],
-[class*="st-key-flatter_surface_success_"] { border-top-color: #1D705A; }
+[class*="st-key-flatter_surface_success_"] { border-top-color: #95D8AD; }
 [class*="st-key-flatter_metric_info_"],
-[class*="st-key-flatter_surface_info_"] { border-top-color: #69417C; }
+[class*="st-key-flatter_surface_info_"] { border-top-color: #98CCD8; }
 [class*="st-key-flatter_metric_brand_"],
-[class*="st-key-flatter_surface_brand_"] { border-top-color: #9C4438; }
+[class*="st-key-flatter_surface_brand_"] { border-top-color: #286949; }
 [class*="st-key-flatter_"] button,
 [class*="st-key-flatter_"] input:not([type="radio"]):not([type="checkbox"]),
 [class*="st-key-flatter_"] [role="combobox"] {
@@ -102,13 +102,13 @@ STYLES = """
 [class*="st-key-flatter_"] button:focus-visible,
 [class*="st-key-flatter_"] input:focus-visible,
 [class*="st-key-flatter_"] [role="combobox"]:focus-visible {
-    outline: 2px solid #69417C;
+    outline: 2px solid #98CCD8;
     outline-offset: 3px;
 }
 .st-key-flatter_surface_neutral_login {
     max-width: 34rem;
     margin-inline: auto;
-    border-top: 4px solid #61334D;
+    border-top: 4px solid #548067;
     box-shadow: 0 12px 32px rgba(71, 33, 50, 0.06);
 }
 .st-key-flatter_navigation label {
@@ -117,9 +117,22 @@ STYLES = """
     box-sizing: border-box;
 }
 @media (max-width: 640px) {
-    .st-key-flatter_page_header h1 { font-size: 1.65rem; }
+    [class*="st-key-flatter_page_header"] h1 { font-size: 1.65rem; }
     [class*="st-key-flatter_surface_"],
     [class*="st-key-flatter_metric_"] { padding: 0.85rem; }
+}
+/* Toque tech: profundidade e realce menta, só em classes do próprio app (sem depender do DOM interno). */
+[class*="st-key-flatter_surface_brand_"] {
+    background: linear-gradient(135deg, #17372B 0%, #151E24 75%);
+    border-color: #286949;
+    box-shadow: 0 0 0 1px rgba(124, 240, 195, 0.10), 0 10px 28px rgba(0, 0, 0, 0.40);
+}
+[class*="st-key-flatter_metric_"], [class*="st-key-flatter_surface_"] {
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
+}
+[class*="st-key-flatter_metric_brand_"], [class*="st-key-flatter_surface_brand_"] { border-top-color: #7CF0C3; }
+@media (prefers-reduced-motion: no-preference) {
+    [class*="st-key-flatter_metric_"], [class*="st-key-flatter_surface_"] { transition: border-color 0.2s ease; }
 }
 </style>
 """
@@ -147,9 +160,16 @@ def brand_header(compact: bool = False) -> None:
         st.caption("GERENTE DE ESTOQUE" if compact else "INTELIGÊNCIA DE ESTOQUE")
 
 
-def page_header(title: str, subtitle: str = "") -> None:
-    """Apresenta um cabeçalho contextual, sem interpolar conteúdo em HTML."""
-    with st.container(key="flatter_page_header"):
+def page_header(title: str, subtitle: str = "", *, key: str = "flatter_page_header") -> None:
+    """Apresenta um cabeçalho com identidade própria ao compor páginas aninhadas.
+
+    O cabeçalho externo da Administração usa uma chave distinta da subárea.
+    A chave é definida pelo código, nunca pelo título ou por dados do usuário.
+    """
+    if (not isinstance(key, str) or
+            not re.fullmatch(r"flatter_page_header(?:_[a-zA-Z0-9_-]{1,40})?", key)):
+        raise ValueError("Identificador de cabeçalho inválido.")
+    with st.container(key=key):
         st.title(title, anchor=False)
         if subtitle:
             st.caption(subtitle)
