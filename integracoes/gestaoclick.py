@@ -775,9 +775,9 @@ def normalizar_vendas_nativas(
             raise ContratoInvalido("Registro de loja diferente da fonte autorizada.")
         document_id = _id(document.get("id"))
         raw_status = document.get("situacao_id")
-        status = mapa.status.get(str(raw_status)) if raw_status is not None else None
-        if status is None:
-            raise ContratoInvalido("Status da origem não conferido; venda não inferida.")
+        if raw_status is None or str(raw_status).strip() == "":
+            raise ContratoInvalido("Status da origem ausente.")
+        status = mapa.status.get(str(raw_status), "unknown")
         raw_date = document.get("data")
         try:
             day = date.fromisoformat(raw_date)
