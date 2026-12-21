@@ -223,19 +223,20 @@ class SupabaseAPI:
         return self._request("POST", "/rest/v1/rpc/" + name, payload)
 
     def sync_job_rpc(self, name: str, payload: dict) -> Any:
-        """Restringe a sincronização agendada a três RPCs e um segredo dedicado.
+        """Restringe a sincronização agendada a quatro RPCs e um segredo dedicado.
 
         Não reutiliza JWT do Master, chave administrativa ou segredo de sessão.
         O banco vincula o segredo à organização e revalida a autorização em
         cada etapa; o cliente não permite escolher outro endpoint pelo job.
         """
-        if name not in {"sync_job_claim", "sync_job_step", "sync_job_catalog"} or not isinstance(payload, dict):
+        if name not in {"sync_job_claim", "sync_job_step", "sync_job_catalog", "sync_job_pedidos_abertos"} or not isinstance(payload, dict):
             raise AuthorizationError("Operação não permitida para o agendador de sincronização.")
         expected = (
             {"p_secret", "p_contract_hash"} if name == "sync_job_claim" else
             {"p_secret", "p_claim", "p_action", "p_payload"} if name == "sync_job_step" else
             {"p_secret", "p_claim", "p_run_id", "p_run_claim_token", "p_snapshot_at",
-             "p_expected_rows", "p_expected_stock", "p_rows"}
+             "p_expected_rows", "p_expected_stock", "p_rows"} if name == "sync_job_catalog" else
+            {"p_secret", "p_claim", "p_run_id", "p_run_claim_token"}
         )
         if set(payload) != expected:
             raise AppError("Parâmetros inválidos para sincronização agendada.")
@@ -252,15 +253,17 @@ class SupabaseAPI:
                     or payload["p_action"] not in {"authorize", "begin", "stage", "preview", "commit", "finish", "fail"}
                     or not isinstance(payload["p_payload"], dict)):
                 raise AppError("Etapa de sincronização inválida.")
-        else:
+        elif name in {"sync_job_catalog", "sync_job_pedidos_abertos"}:
             for field in ("p_claim", "p_run_id", "p_run_claim_token"):
                 if not isinstance(payload[field], str) or not re.fullmatch(r"[a-f0-9-]{36}", payload[field]):
-                    raise AppError("Vínculo de catálogo inválido.")
-            if (not isinstance(payload["p_snapshot_at"], str) or not 20 <= len(payload["p_snapshot_at"]) <= 40
-                    or type(payload["p_expected_rows"]) is not int or not 1 <= payload["p_expected_rows"] <= 10000
-                    or not isinstance(payload["p_expected_stock"], str)
-                    or not re.fullmatch(r"-?\d+(?:\.\d+)?", payload["p_expected_stock"])
-                    or not isinstance(payload["p_rows"], list)):
+                    raise AppError("Vínculo do job inválido.")
+            if name == "sync_job_catalog" and (
+                not isinstance(payload["p_snapshot_at"], str) or not 20 <= len(payload["p_snapshot_at"]) <= 40
+                or type(payload["p_expected_rows"]) is not int or not 1 <= payload["p_expected_rows"] <= 10000
+                or not isinstance(payload["p_expected_stock"], str)
+                or not re.fullmatch(r"-?\d+(?:\.\d+)?", payload["p_expected_stock"])
+                or not isinstance(payload["p_rows"], list)
+            ):
                 raise AppError("Fotografia de catálogo inválida.")
         try:
             size = len(json.dumps(payload, allow_nan=False).encode("utf-8"))
