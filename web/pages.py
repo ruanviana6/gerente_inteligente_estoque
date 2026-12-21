@@ -480,8 +480,39 @@ def _tendencias(servico: Any, contexto: Any) -> None:
 
 
 def _relatorios(servico: Any, contexto: Any) -> None:
-    """Gera somente o mês solicitado, sem guardar relatório ou bytes na sessão."""
-    page_header("Relatório mensal", "Fechamento confiável, comparação explicável e acesso controlado.")
+    """Central de relatórios no layout Stitch com fechamento mensal real."""
+    page_header("Relatórios", "Exportação gerencial, fechamento mensal e histórico auditável.")
+    # Grade de 5 cards Stitch (redirecionam ou preparam o relatório real)
+    r_c1, r_c2, r_c3 = st.columns(3, gap="small")
+    cards_topo = [
+        (r_c1, "COMERCIAL", "Produtos mais vendidos", "Ranking por volume e participação no período.", "Inteligência Comercial", "rel_card_vendas"),
+        (r_c2, "INTELIGÊNCIA", "Giro e Curva ABC", "Classificação A/B/C com giro de estoque e projeção.", "Inteligência Comercial", "rel_card_abc"),
+        (r_c3, "RISCO", "Produtos em risco de ruptura", "Itens críticos ou saldo zero com impacto imediato.", "Reposição Inteligente", "rel_card_ruptura"),
+    ]
+    for col, tag, titulo, desc, destino, chave in cards_topo:
+        with col:
+            with surface(chave):
+                st.caption(tag)
+                st.markdown(f"**{titulo}**")
+                st.caption(desc)
+                if st.button("Abrir visão", key=f"btn_{chave}", type="primary", width="stretch"):
+                    st.session_state["_pagina"] = destino
+                    st.rerun()
+    r_c4, r_c5, _ = st.columns(3, gap="small")
+    cards_base = [
+        (r_c4, "COMPRAS", "Recomendações de reposição", "Quantidades sugeridas em caixas e data limite.", "Reposição Inteligente", "rel_card_rep"),
+        (r_c5, "OPERAÇÃO", "Histórico de expedição", "Pedidos separados, despachados e eventuais atrasos.", "Expedição", "rel_card_exp"),
+    ]
+    for col, tag, titulo, desc, destino, chave in cards_base:
+        with col:
+            with surface(chave):
+                st.caption(tag)
+                st.markdown(f"**{titulo}**")
+                st.caption(desc)
+                if st.button("Abrir visão", key=f"btn_{chave}", width="stretch"):
+                    st.session_state["_pagina"] = destino
+                    st.rerun()
+    st.markdown("### Fechamento mensal")
     anterior = hoje_local().replace(day=1) - pd.Timedelta(days=1)
     # A data fica fora de um formulário: preparar CSV deve receber também uma
     # alteração de mês que ainda não foi usada para visualizar o relatório.
