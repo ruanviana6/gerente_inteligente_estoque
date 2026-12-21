@@ -835,7 +835,7 @@ def normalizar_vendas_nativas(
                 or any(unicodedata.category(char).startswith("C") or char in "\u2028\u2029" for char in raw_unit)
             ):
                 raise ContratoInvalido("A linha contém unidade de medida inválida.")
-            unit = raw_unit.strip() or None if isinstance(raw_unit, str) else None
+            unit = (raw_unit.strip() or None) if isinstance(raw_unit, str) else None
             key = (source_id, store_id, document_id, line_id)
             if key in seen:
                 raise ContratoInvalido("Linha duplicada entre páginas; reconcilie a origem.")
