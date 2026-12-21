@@ -177,6 +177,8 @@ def test_administracao_nao_consulta_configuracao_de_email_por_padrao(monkeypatch
     scenario.reset_counts()
     app.sidebar.radio[0].set_value("Administração").run()
     assert not app.exception
+    next(r for r in app.radio if r.label == "Área administrativa").set_value("Usuários e permissões").run()
+    assert not app.exception
     assert scenario.calls["rpc_admin_list_users"] == 1
     assert scenario.calls["rpc_report_settings"] == 0
     assert scenario.calls["rpc_report_job_history"] == 0
