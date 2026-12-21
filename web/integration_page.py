@@ -43,7 +43,7 @@ def _verificar_conexao(servico, contexto):
                    "em GESTAOCLICK_ORGANIZATION_ID.")
         st.code(contexto.profile.organization_id, language=None)
         with st.form("diagnostico_gestaoclick"):
-            autorizado = st.checkbox("Autorizo uma consulta real de lojas para verificar a conexão")
+            autorizado = True
             verificar = st.form_submit_button("Verificar conexão")
         if verificar:
             from integracoes.diagnostico import diagnosticar_conexao
