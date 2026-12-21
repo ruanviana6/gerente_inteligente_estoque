@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
 from uuid import UUID
@@ -184,13 +185,48 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         job = _validar_trabalho(raw, config)
         stage = "authorize"
         authorize(job)
-        if job.get("completed_run") is not None:
-            _validar_resultado(job["completed_run"], job, completed=True)
-            finish(job)
-            return {"status": "completed", "resumed": True}
-        stage = "read"
         reader = replace(config.reader, _transport=_TransporteComPrazo(config.reader._transport, clock, deadline))
-        raw_rows = reader.read(job["start"], job["end"])
+        client = reader.new_client()
+
+        def update_catalog(control: dict) -> dict:
+            """Atualiza o saldo agregado por produto; falha não invalida vendas já consolidadas."""
+            if "produtos" not in reader._contrato.recursos:
+                return {"status": "not_configured"}
+            if "loja_id" not in reader._contrato.recursos["produtos"].filtros:
+                return {"status": "not_configured"}
+            if clock() >= deadline:
+                return {"status": "skipped_budget"}
+            try:
+                catalog = reader.read_catalog(client=client)
+                snapshot_at = datetime.fromtimestamp(clock(), timezone.utc).isoformat()
+                result = api.sync_job_rpc("sync_job_catalog", {
+                    "p_secret": config.secret,
+                    "p_claim": job["claim"],
+                    "p_run_id": control["p_run_id"],
+                    "p_run_claim_token": control["p_claim_token"],
+                    "p_snapshot_at": snapshot_at,
+                    "p_expected_rows": catalog["product_count"],
+                    "p_expected_stock": catalog["total_stock"],
+                    "p_rows": catalog["rows"],
+                })
+                if (not isinstance(result, dict) or result.get("status") != "updated"
+                        or result.get("product_count") != catalog["product_count"]):
+                    raise SyncJobError("O banco não confirmou a fotografia automática do catálogo.")
+                return {"status": "updated", "product_count": catalog["product_count"],
+                        "total_stock": catalog["total_stock"], "snapshot_at": snapshot_at}
+            except Exception as exc:
+                print(json.dumps({"diag_stage": "catalog", "diag_type": type(exc).__name__},
+                                 ensure_ascii=False), file=sys.stderr)
+                return {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}
+
+        if job.get("completed_run") is not None:
+            completed_run = _validar_resultado(job["completed_run"], job, completed=True)
+            control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
+            catalog_status = update_catalog(control)
+            finish(job)
+            return {"status": "completed", "resumed": True, "catalog": catalog_status}
+        stage = "read"
+        raw_rows = reader.read(job["start"], job["end"], client=client)
         stage = "reconcile"
         rows, quantity = reconcile(raw_rows, job["source_id"],
                                    job["store_id"], job["start"], job["end"])
@@ -204,9 +240,11 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         if not isinstance(run, dict):
             raise SyncJobError("O banco não confirmou a reserva do lote.")
         if run.get("status") == "completed":
-            _validar_resultado(run, job, completed=True, count=len(rows), quantity=quantity)
+            completed_run = _validar_resultado(run, job, completed=True, count=len(rows), quantity=quantity)
+            catalog_status = update_catalog({"p_run_id": completed_run["id"],
+                                             "p_claim_token": completed_run["claim_token"]})
             finish(job)
-            return {"status": "completed", "resumed": True}
+            return {"status": "completed", "resumed": True, "catalog": catalog_status}
         if run.get("status") not in {"staging", "previewed"}:
             raise SyncJobError("O estado do lote não permite preparar a sincronização.")
         control = {"p_run_id": _uuid(run.get("id")), "p_claim_token": _uuid(run.get("claim_token"))}
@@ -220,9 +258,11 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         stage = "commit"
         completed = step(job, "commit", {**control, "p_coverage_confirmed": False})
         _validar_resultado(completed, job, completed=True, count=len(rows), quantity=quantity, control=control)
+        stage = "catalog"
+        catalog_status = update_catalog(control)
         stage = "finish"
         finish(job)
-        return {"status": "completed", "resumed": False}
+        return {"status": "completed", "resumed": False, "catalog": catalog_status}
     except Exception as exc:
         # Registra apenas estágio, tipo e mensagem fixa interna (sem tokens/PII).
         safe_reason = str(exc)[:180] if isinstance(exc, (ContratoInvalido, GestaoClickError, SyncJobError, ValueError)) else ""
