@@ -25,9 +25,12 @@ CLAIM = "80000000-0000-4000-8000-000000000001"
 SECRET = "a" * 64
 
 
-def configuration_values():
+def configuration_values(include_products=False):
     """Fornece contrato integral fictício, sem presumir campos da empresa."""
     names = ("document_id", "line_id", "product_id", "sku", "sale_date", "status", "quantity", "returned_quantity", "store_id")
+    resources = {"vendas": {"method": "GET", "filters": ["pagina", "limite", "loja_id", "inicio", "fim"]}}
+    if include_products:
+        resources["produtos"] = {"method": "GET", "filters": ["pagina", "limite", "loja_id"]}
     return {
         "SUPABASE_URL": PROJECT_URL, "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_chave-ficticia",
         "SYNC_JOB_SECRET": SECRET, "GESTAOCLICK_ENABLED": True,
@@ -39,7 +42,7 @@ def configuration_values():
         "GESTAOCLICK_READ_CONTRACT_JSON": json.dumps({
             "version": 1, "base_url": "https://api.gestaoclick.com",
             "documentation_urls": ["https://api.gestaoclick.com/referencia-ficticia"],
-            "resources": {"vendas": {"method": "GET", "filters": ["pagina", "limite", "loja_id", "inicio", "fim"]}},
+            "resources": resources,
         }),
         "GESTAOCLICK_FIELD_MAP_JSON": json.dumps({"mode": "lines", "fields": {key: [key] for key in names}}),
         "GESTAOCLICK_STATUS_MAP_JSON": '{"concluida_ficticia":"completed"}',
@@ -54,12 +57,20 @@ def raw_line(**changes):
             "store_id": "loja-ficticia", **changes}
 
 
+def raw_product():
+    """Produto fictício com saldo agregado no nível do produto-pai."""
+    return {"id": "produto-1", "codigo_interno": "SKU-1", "nome": "Produto fictício",
+            "categoria": "Categoria fictícia", "estoque": "12",
+            "variacoes": [{"id": "variacao-1", "codigo": "SKU-V1", "estoque": "12"}]}
+
+
 class FakeERP:
     """Possui somente GET e captura chamadas para verificar consumo e bloqueios."""
 
     def __init__(self, rows=None):
         """Guarda apenas linhas e erros deliberadamente fictícios."""
         self.rows = [raw_line()] if rows is None else rows
+        self.products = [raw_product()]
         self.calls = []
         self.after = None
         self.fail = False
@@ -73,12 +84,13 @@ class FakeERP:
             raise RuntimeError("token-ficticio-de-teste " + SECRET + " dados-comerciais-protegidos")
         parsed = urlsplit(url)
         query = dict(parse_qsl(parsed.query))
+        rows = self.products if parsed.path.rstrip("/").endswith("/produtos") else self.rows
         page = int(query["pagina"])
-        pages = max(1, (len(self.rows) + 99) // 100)
+        pages = max(1, (len(rows) + 99) // 100)
         next_url = urlunsplit(parsed._replace(query=urlencode({**query, "pagina": str(page + 1)}))) if page < pages else None
         return RespostaGestaoClick(200, json.dumps({"code": 200, "status": "success",
-            "data": self.rows[(page - 1) * 100:page * 100],
-            "meta": {"pagina_atual": page, "total_paginas": pages, "total_registros": len(self.rows), "proxima_url": next_url}}).encode())
+            "data": rows[(page - 1) * 100:page * 100],
+            "meta": {"pagina_atual": page, "total_paginas": pages, "total_registros": len(rows), "proxima_url": next_url}}).encode())
 
 
 class FakeAPI:
@@ -104,11 +116,18 @@ class FakeAPI:
                 "coverage_confirmed": False}
 
     def sync_job_rpc(self, name, payload):
-        """Registra exatamente as ações permitidas e simula revogação entre etapas."""
+        """Registra operações de vendas e catálogo com escopo e concessão idênticos."""
         self.calls.append((name, deepcopy(payload)))
         assert payload["p_secret"] == SECRET
         if name == "sync_job_claim":
             return deepcopy(self.job)
+        if name == "sync_job_catalog":
+            assert payload["p_claim"] == CLAIM
+            assert payload["p_run_id"] == RUN
+            assert payload["p_run_claim_token"] == TOKEN
+            if self.fail_action == "catalog":
+                raise RuntimeError("Falha protegida " + SECRET)
+            return {"status": "updated", "product_count": payload["p_expected_rows"]}
         assert name == "sync_job_step"
         assert payload["p_claim"] == CLAIM
         action = payload["p_action"]
@@ -130,10 +149,10 @@ class FakeAPI:
         return {"status": "completed" if action == "finish" else "ok", "finished": action == "finish"}
 
 
-def setup_job(rows=None):
+def setup_job(rows=None, include_products=False):
     """Monta os dois transportes fictícios sem abrir sockets."""
     erp = FakeERP(rows)
-    config = validar_configuracao(configuration_values(), erp)
+    config = validar_configuracao(configuration_values(include_products), erp)
     return config, FakeAPI(config), erp
 
 
@@ -367,3 +386,43 @@ def test_canal_job_rejeita_payload_indevido_antes_http(changes):
     with pytest.raises(AppError):
         api.sync_job_rpc("sync_job_step", {"p_secret": SECRET, "p_claim": CLAIM,
                          "p_action": "authorize", "p_payload": {}, **changes})
+
+
+def test_catalogo_completo_atualiza_snapshot_no_mesmo_escopo():
+    """O worker consulta produtos na mesma loja e grava apenas após vendas consolidadas."""
+    config, api, erp = setup_job(include_products=True)
+    result = executar_sincronizacao(api, config)
+    assert result["status"] == "completed"
+    assert result["catalog"]["status"] == "updated"
+    assert result["catalog"]["product_count"] == 1
+    assert len(erp.calls) == 2
+    assert all("loja_id=loja-ficticia" in call[0] for call in erp.calls)
+    name, payload = next(call for call in api.calls if call[0] == "sync_job_catalog")
+    assert name == "sync_job_catalog"
+    assert payload["p_expected_rows"] == 1
+    assert payload["p_rows"][0]["id"] == "produto-1"
+    assert payload["p_rows"][0]["codigo_interno"] == "SKU-1"
+    assert payload["p_rows"][0]["estoque"] == "12"
+
+
+def test_falha_catalogo_preserva_vendas_consolidadas_e_marca_job_parcial():
+    """Erro no GET ou RPC do catálogo não desfaz vendas já confirmadas."""
+    config, api, erp = setup_job(include_products=True)
+    api.fail_action = "catalog"
+    result = executar_sincronizacao(api, config)
+    assert result == {"status": "completed", "resumed": False,
+                      "catalog": {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}}
+    assert actions(api)[-1] == "finish"
+    assert "fail" not in actions(api)
+    assert len(erp.calls) == 2
+
+
+def test_cli_retorna_falha_quando_catalogo_falha(monkeypatch, capsys):
+    """A carga de vendas pode concluir, mas o workflow sinaliza catálogo desatualizado."""
+    monkeypatch.setenv("SYNC_JOB_CONFIG_JSON", json.dumps(configuration_values()))
+    result = {"status": "completed", "resumed": False,
+              "catalog": {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}}
+    with patch("scripts.run_sync.SupabaseAPI"):
+        with patch("scripts.run_sync.executar_sincronizacao", return_value=result):
+            assert main(["--run"]) == 1
+    assert json.loads(capsys.readouterr().out) == result
