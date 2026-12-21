@@ -75,6 +75,9 @@ def reconcile(rows: Iterable[Mapping], source_id: str, store_id: str, start: str
         if len(normalized) >= MAX_ROWS:
             raise ValueError('A execução aceita até vinte mil linhas. Divida o período.')
         row = dict(raw)
+        unit = row.pop('sigla_unidade', None)
+        if unit is not None and (not isinstance(unit, str) or len(unit) > 20):
+            raise ValueError('Unidade de medida inválida.')
         if set(row) - allowed or row.get('source_id') != source_id or row.get('store_id') != store_id:
             raise ValueError('Campo inesperado ou escopo da origem divergente.')
         for key in ('document_id', 'line_id', 'product_id', 'sku'):
