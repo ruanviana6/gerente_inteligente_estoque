@@ -383,7 +383,7 @@ def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
     ciclo = st.radio("Ciclo de reposição", [config["cycle_primary"], config["cycle_alternative"]], horizontal=True)
     espera = st.selectbox("Quando solicitar", [0, config["cycle_primary"], config["cycle_alternative"]],
                          format_func=lambda n: "Hoje" if n == 0 else f"Em {n} dias")
-    aceitar = st.checkbox("Revisei as limitações do histórico e aceito uma estimativa com disponibilidade incerta.")
+    aceitar = st.checkbox("Revisei as limitações do histórico e aceito uma estimativa com disponibilidade incerta.", key="reposicao_aceitar_incerteza")
     projecao = projetar_painel(vista, regras, referencia, ciclo, espera, aceitar)
     st.caption("A referência de caixas não é um limite de capacidade. Pendências sem data confirmada não entram na projeção.")
     from web.quadro_geral_ui import render_quadro_urgencia
