@@ -220,12 +220,35 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
                                  ensure_ascii=False), file=sys.stderr)
                 return {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}
 
+        def update_open_orders(control: dict) -> dict:
+            """Atualiza o quadro de pedidos usando linhas já consolidadas no Supabase."""
+            if clock() >= deadline:
+                return {"status": "skipped_budget"}
+            try:
+                result = api.sync_job_rpc("sync_job_pedidos_abertos", {
+                    "p_secret": config.secret,
+                    "p_claim": job["claim"],
+                    "p_run_id": control["p_run_id"],
+                    "p_run_claim_token": control["p_claim_token"],
+                })
+                if not isinstance(result, dict) or result.get("status") not in {
+                    "updated", "skipped", "preserved_newer"
+                }:
+                    raise SyncJobError("O banco não confirmou o quadro automático de pedidos.")
+                return {"status": result["status"], "product_count": result.get("product_count")}
+            except Exception as exc:
+                print(json.dumps({"diag_stage": "open_orders", "diag_type": type(exc).__name__},
+                                 ensure_ascii=False), file=sys.stderr)
+                return {"status": "failed", "error_code": "OPEN_ORDERS_SYNC_FAILED"}
+
         if job.get("completed_run") is not None:
             completed_run = _validar_resultado(job["completed_run"], job, completed=True)
             control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
+            open_orders_status = update_open_orders(control)
             catalog_status = update_catalog(control)
             finish(job)
-            return {"status": "completed", "resumed": True, "catalog": catalog_status}
+            return {"status": "completed", "resumed": True,
+                    "open_orders": open_orders_status, "catalog": catalog_status}
         stage = "read"
         raw_rows = reader.read(job["start"], job["end"], client=client)
         stage = "reconcile"
@@ -242,10 +265,12 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
             raise SyncJobError("O banco não confirmou a reserva do lote.")
         if run.get("status") == "completed":
             completed_run = _validar_resultado(run, job, completed=True, count=len(rows), quantity=quantity)
-            catalog_status = update_catalog({"p_run_id": completed_run["id"],
-                                             "p_claim_token": completed_run["claim_token"]})
+            control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
+            open_orders_status = update_open_orders(control)
+            catalog_status = update_catalog(control)
             finish(job)
-            return {"status": "completed", "resumed": True, "catalog": catalog_status}
+            return {"status": "completed", "resumed": True,
+                    "open_orders": open_orders_status, "catalog": catalog_status}
         if run.get("status") not in {"staging", "previewed"}:
             raise SyncJobError("O estado do lote não permite preparar a sincronização.")
         control = {"p_run_id": _uuid(run.get("id")), "p_claim_token": _uuid(run.get("claim_token"))}
@@ -259,11 +284,14 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         stage = "commit"
         completed = step(job, "commit", {**control, "p_coverage_confirmed": False})
         _validar_resultado(completed, job, completed=True, count=len(rows), quantity=quantity, control=control)
+        stage = "open_orders"
+        open_orders_status = update_open_orders(control)
         stage = "catalog"
         catalog_status = update_catalog(control)
         stage = "finish"
         finish(job)
-        return {"status": "completed", "resumed": False, "catalog": catalog_status}
+        return {"status": "completed", "resumed": False,
+                "open_orders": open_orders_status, "catalog": catalog_status}
     except Exception as exc:
         # Registra apenas estágio, tipo e mensagem fixa interna (sem tokens/PII).
         if isinstance(exc, AuthenticationError):
