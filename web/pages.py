@@ -15,7 +15,6 @@ import pandas as pd
 import streamlit as st
 
 from dados import hoje_local
-from previsao.lote import demanda_no_prazo
 from reposicao.apresentacao import projetar_painel
 from reposicao.embalagens import ler_embalagens
 from web.alertas_produto import estado_saldo
