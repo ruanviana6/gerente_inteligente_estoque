@@ -1,11 +1,11 @@
-"""Fila interna da loja com autoria e horário atribuídos pelo banco."""
+"""Fila interna da loja com layout Stitch, autoria e horário atribuídos pelo banco."""
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 
 from web.rotulos import tabela_legivel
-from web.theme import page_header
+from web.theme import metric_card, status_badge, surface
 
 
 def conferir(itens, quantidades):
@@ -18,8 +18,11 @@ def conferir(itens, quantidades):
 def _mostrar_carga(estado):
     """Distingue a última carga completa da tentativa que afeta este pedido."""
     nomes = {
-        "staging": "em preparação", "previewed": "prévia sem confirmação",
-        "interrupted": "interrompida", "cancelled": "cancelada", "ausente": "sem carga",
+        "staging": "em preparação",
+        "previewed": "prévia sem confirmação",
+        "interrupted": "interrompida",
+        "cancelled": "cancelada",
+        "ausente": "sem carga",
         "completed": "cobertura incompleta" if estado.get("bloqueado") else "confirmada",
     }
     instante = estado.get("ultima_carga")
@@ -31,22 +34,25 @@ def _mostrar_carga(estado):
 
 
 def _itens(servico, contexto, args, chave, pronto):
-    """Carrega sob demanda e vincula cada alteração à revisão exibida."""
+    """Carrega itens do pedido sob demanda (via botão) e vincula alterações à revisão."""
     from web.pages import _validar_contexto
 
-    if not st.checkbox("Conferir produtos", key=chave + "_abrir"):
-        return False
     auth = servico.auth
     estado = auth.rpc("expedicao_itens", args, "shipping.manage")
     _validar_contexto(contexto, auth.require("shipping.manage"))
     if estado and "situacao" in estado:
         _mostrar_carga(estado)
         if estado.get("bloqueado"):
-            st.warning("Separação e despacho bloqueados. Peça ao Master que reconcilie e confirme "
-                       "uma carga completa para a loja e a data do pedido.")
+            st.warning(
+                "Separação e despacho bloqueados. Peça ao Master que reconcilie e confirme "
+                "uma carga completa para a loja e a data do pedido."
+            )
             return False
     if estado and estado.get("divergencia"):
-        st.error("Os itens do pedido divergiram. Confira o pedido no GestãoClick e reconcilie a sincronização antes do despacho.")
+        st.error(
+            "Os itens do pedido divergiram. Confira o pedido no GestãoClick e reconcilie "
+            "a sincronização antes do despacho."
+        )
         return False
     if not estado or not estado.get("itens"):
         st.warning("Itens ausentes ou divergentes. Confira a sincronização antes de continuar.")
@@ -58,68 +64,157 @@ def _itens(servico, contexto, args, chave, pronto):
         st.warning("O pedido mudou. Confira novamente todas as quantidades.")
     total = sum(i["qtd"] for i in itens.values())
     feito = sum(salvos.values())
-    st.progress(feito / total, text=f"{feito} de {total} unidades salvas")
+    st.progress(feito / total if total else 0.0, text=f"{feito} de {total} unidades conferidas")
     valores = {}
     for codigo, item in itens.items():
         qtd = item["qtd"]
         valores[codigo] = st.number_input(
-            f"SKU {item['sku']} · Linha {codigo} · Pedido: {qtd} un. · Separado",
-            min_value=0, max_value=qtd, step=1, value=salvos.get(codigo, 0),
+            f"SKU {item['sku']} · Linha {codigo} · Pedido: {qtd} un.",
+            min_value=0,
+            max_value=qtd,
+            step=1,
+            value=salvos.get(codigo, 0),
             key=f"{chave}_{revisao}_{codigo}",
         )
-    if st.button("Salvar quantidades", key=f"salvar_{chave}_{revisao}"):
-        auth.rpc("expedicao_itens", args | {"p_revisao": revisao, "p_valores": valores}, "shipping.manage")
-        st.rerun()
+    col_a, col_b = st.columns([1, 1], gap="small")
+    with col_a:
+        if st.button("Salvar quantidades", key=f"salvar_{chave}_{revisao}", width="stretch"):
+            auth.rpc("expedicao_itens", args | {"p_revisao": revisao, "p_valores": valores}, "shipping.manage")
+            st.rerun()
     if any(q != salvos.get(codigo, 0) for codigo, q in valores.items()):
-        st.warning("Há alterações pendentes. Salve as quantidades antes de avançar.")
+        st.caption("Há alterações não salvas nas quantidades.")
         return False
     if not conferir(itens, salvos):
-        st.info("Salve todas as unidades conferidas para liberar a próxima etapa.")
+        st.caption("Salve todas as unidades conferidas para liberar o despacho.")
         return False
     if not pronto:
-        if st.button("Marcar como separado", key=chave + revisao):
-            auth.rpc("expedicao_registrar", args | {"p_acao": "separar"}, "shipping.manage")
-            st.rerun()
+        with col_b:
+            if st.button("Marcar como separado", key=chave + revisao, type="primary", width="stretch"):
+                auth.rpc("expedicao_registrar", args | {"p_acao": "separar"}, "shipping.manage")
+                st.rerun()
         return False
     return revisao
 
 
 def expedicao(servico, contexto):
-    """Apresenta o estado persistido da loja e registra uma etapa por vez."""
+    """Tela de Expedição no layout Stitch: 3 KPIs, abas de fila e ações diretas sem checkboxes."""
     from web.pages import _validar_contexto
 
-    page_header("Expedição", "Pedidos em separação na última sincronização. Os registros de despacho ficam no Gerente.")
-    if (
-        contexto.can("integrations.manage")
-        and contexto.profile.role == "Master"
-        and st.checkbox("Sincronizar vendas para a fila", key="exp_sync")
-    ):
-        from integracoes.configuration import missing_configuration
-        from web.integration_page import _secrets, sincronizar_vendas
+    # Cabeçalho Stitch: título à esquerda, status + botão primário à direita
+    cab_esq, cab_dir = st.columns([3.2, 1.8], gap="small", vertical_alignment="center")
+    with cab_esq:
+        st.title("Expedição", anchor=False)
+        st.caption("Pedidos em separação e controle de saída · horário de Fortaleza")
+    with cab_dir:
+        with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center", gap="small"):
+            status_badge("Fila sincronizada", tone="success")
+            if st.button("Atualizar agora", key="expedicao_atualizar_topo", type="primary"):
+                st.rerun()
 
-        faltam = set(missing_configuration(_secrets()))
-        mapas = {"GESTAOCLICK_FIELD_MAP_JSON", "GESTAOCLICK_STATUS_MAP_JSON"}
-        if faltam and faltam <= mapas:
-            from web.fila_nativa import painel
-
-            painel(servico, contexto)
-            st.caption("A conferência persistente e o despacho exigem os mapas de campos e situações.")
-            return
-
-        sincronizar_vendas(servico, expedicao=True)
-        st.caption("Desmarque a opção acima para voltar à fila.")
-        return
-    filtro = st.radio("Fila", ["Pedidos aguardando despacho", "Em atraso", "Despachados"], horizontal=True)
-    historico = filtro == "Despachados"
-    pagina = st.number_input("Página", value=1, min_value=1, step=1, key=f"pagina_expedicao_{filtro}")
-    offset = (pagina - 1) * 50
-    if historico:
-        linhas = servico.auth.rpc("expedicao_listar", {"p_historico": True, "p_offset": offset}, "shipping.manage")
-    else:
-        linhas = servico.auth.rpc("expedicao_fila", {"p_atrasados": filtro == "Em atraso", "p_offset": offset}, "shipping.manage")
+    # Consulta os lotes necessários para os KPIs e a fila ativa (mesmo RPC seguro)
+    fila_aguardando = servico.auth.rpc("expedicao_fila", {"p_atrasados": False, "p_offset": 0}, "shipping.manage") or []
     _validar_contexto(contexto, servico.auth.require("shipping.manage"))
+    fila_atrasados = servico.auth.rpc("expedicao_fila", {"p_atrasados": True, "p_offset": 0}, "shipping.manage") or []
+    _validar_contexto(contexto, servico.auth.require("shipping.manage"))
+    fila_despachados = servico.auth.rpc("expedicao_listar", {"p_historico": True, "p_offset": 0}, "shipping.manage") or []
+    _validar_contexto(contexto, servico.auth.require("shipping.manage"))
+
+    # 3 KPIs Stitch
+    k1, k2, k3 = st.columns(3, gap="small")
+    with k1:
+        metric_card(
+            "Aguardando despacho",
+            str(len(fila_aguardando)),
+            key="exp_kpi_aguardando",
+            note="Separação pronta ou em andamento",
+            tone="info",
+            width="stretch",
+        )
+    with k2:
+        metric_card(
+            "Em atraso",
+            str(len(fila_atrasados)),
+            key="exp_kpi_atrasados",
+            note="Prioridade imediata de saída",
+            tone="danger" if fila_atrasados else "neutral",
+            width="stretch",
+        )
+    with k3:
+        metric_card(
+            "Despachados",
+            str(len(fila_despachados)),
+            key="exp_kpi_despachados",
+            note="Confirmados na página atual",
+            tone="success",
+            width="stretch",
+        )
+
+    # Barra de filtros Stitch: 3 botões de fila + busca
+    opcoes_fila = {
+        "aguardando": f"Aguardando ({len(fila_aguardando)})",
+        "atraso": f"Em atraso ({len(fila_atrasados)})",
+        "despachados": f"Despachados ({len(fila_despachados)})",
+    }
+    filtro_chave = st.session_state.get("_exp_filtro_ativo", "aguardando")
+    if filtro_chave not in opcoes_fila:
+        filtro_chave = "aguardando"
+
+    f_col, b_col, p_col = st.columns([2.8, 1.8, 0.7], gap="small", vertical_alignment="bottom")
+    with f_col:
+        with st.container(horizontal=True, gap="small"):
+            for k, rotulo in opcoes_fila.items():
+                if st.button(
+                    rotulo,
+                    key=f"exp_tab_{k}",
+                    type="primary" if filtro_chave == k else "secondary",
+                ):
+                    st.session_state["_exp_filtro_ativo"] = k
+                    st.rerun()
+    with b_col:
+        busca = st.text_input(
+            "Buscar",
+            placeholder="Buscar pedido ou loja…",
+            label_visibility="collapsed",
+            key="exp_busca_texto",
+        ).strip().lower()
+    with p_col:
+        pagina = st.number_input(
+            "Página",
+            value=1,
+            min_value=1,
+            step=1,
+            key=f"pagina_expedicao_{filtro_chave}",
+            label_visibility="collapsed",
+        )
+
+    historico = filtro_chave == "despachados"
+    offset = (pagina - 1) * 50
+    if offset == 0:
+        linhas = (
+            fila_despachados
+            if historico
+            else (fila_atrasados if filtro_chave == "atraso" else fila_aguardando)
+        )
+    elif historico:
+        linhas = servico.auth.rpc("expedicao_listar", {"p_historico": True, "p_offset": offset}, "shipping.manage") or []
+    else:
+        linhas = servico.auth.rpc(
+            "expedicao_fila",
+            {"p_atrasados": filtro_chave == "atraso", "p_offset": offset},
+            "shipping.manage",
+        ) or []
+    _validar_contexto(contexto, servico.auth.require("shipping.manage"))
+
+    if busca and linhas:
+        linhas = [
+            linha for linha in linhas
+            if busca in str(linha.get("pedido", "")).lower()
+            or busca in str(linha.get("loja", "")).lower()
+            or busca in str(linha.get("envio", "")).lower()
+        ]
+
     if not linhas:
-        if not historico and not offset and filtro != "Em atraso":
+        if not historico and not offset and not busca and filtro_chave == "aguardando":
             situacao = servico.auth.rpc("expedicao_origem", {}, "shipping.manage")
             _validar_contexto(contexto, servico.auth.require("shipping.manage"))
             if situacao != "com_linhas":
@@ -129,46 +224,123 @@ def expedicao(servico, contexto):
                     "sem_linhas": "Há carga concluída, mas sem itens disponíveis. Confira o período e os filtros da loja.",
                 }.get(situacao, "Não foi possível confirmar a origem da fila."))
                 return
-        st.info("Nenhum despacho nesta página." if historico else "Nenhum pedido em separação nesta página da base sincronizada.")
+        st.info(
+            "Nenhum despacho encontrado nesta visualização."
+            if historico
+            else "Nenhum pedido encontrado nesta visualização."
+        )
         return
+
     if historico:
+        formatadas = []
         for linha in linhas:
-            linha["despachado_em"] = datetime.fromisoformat(linha["despachado_em"]).astimezone(
-                ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
-        colunas = {"loja": "Loja", "pedido": "Pedido", "despachado_em": "Data e hora do despacho (Fortaleza)",
-                   "responsavel": "Quem despachou", "envio": "Forma de envio", "detalhe": "Quem retirou ou qual excursão",
-                   "observacao": "Observação"}
-        tabela_legivel([{titulo: linha.get(campo) for campo, titulo in colunas.items()} for linha in linhas],
-                     hide_index=True, width="stretch")
+            dt = linha.get("despachado_em")
+            if dt:
+                dt = datetime.fromisoformat(dt).astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
+            formatadas.append({
+                "Loja": linha.get("loja"),
+                "Pedido": linha.get("pedido"),
+                "Despachado em (Fortaleza)": dt,
+                "Quem despachou": linha.get("responsavel"),
+                "Forma de envio": linha.get("envio"),
+                "Retirada / Excursão": linha.get("detalhe"),
+                "Observação": linha.get("observacao"),
+            })
+        tabela_legivel(formatadas, hide_index=True, width="stretch")
         return
-    st.caption("Atraso a partir do segundo dia útil após a data do pedido. Contagem de segunda a sexta, horário de Fortaleza.")
+
+    st.caption("Atraso contado a partir do 2º dia útil após a data do pedido (seg–sex, Fortaleza).")
+    # Cabeçalho tabular limpo
+    h1, h2, h3, h4, h5 = st.columns([1.2, 1.0, 1.1, 1.4, 1.6], gap="small")
+    h1.caption("PEDIDO")
+    h2.caption("DATA")
+    h3.caption("SEPARAÇÃO")
+    h4.caption("FORMA DE ENVIO")
+    h5.caption("AÇÃO")
+
     for linha in linhas:
         fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
         chave = f"exp_{fonte}_{loja}_{pedido}"
-        etapa = "Separação registrada" if linha["separado_em"] else "A separar"
-        with st.expander(f"{'Atrasado · ' if linha['atrasado'] else ''}Pedido {pedido} · Loja {loja} · {linha['data_pedido']} · {etapa}"):
-            args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
-            obs = None
-            if linha["atrasado"]:
-                obs = st.text_area("Justificativa do atraso", value=linha.get("observacao") or "",
-                                   max_chars=500, key=chave+"_obs")
-                if st.button("Salvar justificativa", key=chave+"_salvar_obs", disabled=not obs.strip()):
-                    servico.auth.rpc("expedicao_justificar", args | {"p_observacao": obs}, "shipping.manage")
-                    st.success("Justificativa salva.")
-            revisao = _itens(servico, contexto, args, chave, bool(linha["separado_em"]))
-            if not revisao:
-                continue
-            envio = st.selectbox("Forma de envio", ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
-                                 index=None, key=chave+"_envio")
-            detalhe = None
-            if envio in ("Retirada", "Excursão"):
-                detalhe = st.text_input("Quem retirou?" if envio == "Retirada" else "Qual excursão?",
-                                        max_chars=120, key=chave+envio)
-            if obs is None:
-                obs = st.text_area("Observação (opcional)", max_chars=500, key=chave+"_obs")
-            if st.button("Confirmar despacho", key=f"{chave}_confirmar_{revisao}",
-                         disabled=not envio or (detalhe is not None and not detalhe.strip())
-                         or (linha["atrasado"] and not obs.strip())):
-                servico.auth.rpc("expedicao_registrar", args | {"p_acao": "despachar", "p_envio": envio,
-                                 "p_detalhe": detalhe, "p_observacao": obs}, "shipping.manage")
-                st.rerun()
+        chave_aberto = f"{chave}_painel_aberto"
+        separado = bool(linha["separado_em"])
+        atrasado = bool(linha["atrasado"])
+        aberto = bool(st.session_state.get(chave_aberto, False))
+        args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
+
+        with surface(f"{chave}_row"):
+            c1, c2, c3, c4, c5 = st.columns([1.2, 1.0, 1.1, 1.4, 1.6], gap="small", vertical_alignment="center")
+            with c1:
+                st.markdown(f"**#{pedido}**")
+                st.caption(f"Loja {loja}")
+            with c2:
+                st.write(str(linha["data_pedido"]))
+                if atrasado:
+                    status_badge("Atrasado", tone="danger")
+            with c3:
+                status_badge(
+                    "Separação registrada" if separado else "A separar",
+                    tone="success" if separado else "warning",
+                )
+            with c4:
+                envio = st.selectbox(
+                    "Envio",
+                    ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
+                    index=None,
+                    placeholder="Selecionar envio…",
+                    label_visibility="collapsed",
+                    key=f"{chave}_envio",
+                )
+            with c5:
+                with st.container(horizontal=True, gap="small"):
+                    if st.button(
+                        "Fechar itens" if aberto else "Conferir",
+                        key=f"{chave}_toggle_itens",
+                        type="secondary",
+                    ):
+                        st.session_state[chave_aberto] = not aberto
+                        st.rerun()
+
+            if aberto:
+                st.divider()
+                obs = None
+                if atrasado:
+                    obs = st.text_area(
+                        "Justificativa do atraso",
+                        value=linha.get("observacao") or "",
+                        max_chars=500,
+                        key=f"{chave}_obs",
+                    )
+                    if st.button("Salvar justificativa", key=f"{chave}_salvar_obs", disabled=not obs.strip()):
+                        servico.auth.rpc("expedicao_justificar", args | {"p_observacao": obs}, "shipping.manage")
+                        st.success("Justificativa salva.")
+                revisao = _itens(servico, contexto, args, chave, separado)
+                if not revisao:
+                    continue
+                detalhe = None
+                if envio in ("Retirada", "Excursão"):
+                    detalhe = st.text_input(
+                        "Quem retirou?" if envio == "Retirada" else "Qual excursão?",
+                        max_chars=120,
+                        key=chave + envio,
+                    )
+                if obs is None:
+                    obs = st.text_area("Observação (opcional)", max_chars=500, key=f"{chave}_obs")
+                if st.button(
+                    "Saiu / Despachar",
+                    key=f"{chave}_confirmar_{revisao}",
+                    type="primary",
+                    disabled=not envio
+                    or (detalhe is not None and not detalhe.strip())
+                    or (atrasado and not obs.strip()),
+                ):
+                    servico.auth.rpc(
+                        "expedicao_registrar",
+                        args | {
+                            "p_acao": "despachar",
+                            "p_envio": envio,
+                            "p_detalhe": detalhe,
+                            "p_observacao": obs,
+                        },
+                        "shipping.manage",
+                    )
+                    st.rerun()
