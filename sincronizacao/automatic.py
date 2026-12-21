@@ -19,6 +19,7 @@ from integracoes.gestaoclick import ContratoInvalido, GestaoClickError, Transpor
 from integracoes.runtime import GestaoClickReader, build_reader
 from sincronizacao.periodos import validar_periodo
 from sincronizacao.service import reconcile
+from web.errors import AuthenticationError, AuthorizationError
 from web.settings import Settings
 
 MAX_BATCH_DAYS = 30
@@ -265,8 +266,16 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         return {"status": "completed", "resumed": False, "catalog": catalog_status}
     except Exception as exc:
         # Registra apenas estágio, tipo e mensagem fixa interna (sem tokens/PII).
-        safe_reason = str(exc)[:180] if isinstance(exc, (ContratoInvalido, GestaoClickError, SyncJobError, ValueError)) else ""
-        print(json.dumps({"diag_stage": stage, "diag_type": type(exc).__name__, "diag_reason": safe_reason}, ensure_ascii=False), file=sys.stderr)
+        if isinstance(exc, AuthenticationError):
+            safe_reason = "SUPABASE_API_KEY_OR_URL_REJECTED"
+        elif isinstance(exc, AuthorizationError):
+            safe_reason = "SYNC_JOB_SECRET_OR_APPROVAL_REJECTED"
+        else:
+            safe_reason = str(exc)[:180] if isinstance(
+                exc, (ContratoInvalido, GestaoClickError, SyncJobError, ValueError)
+            ) else ""
+        print(json.dumps({"diag_stage": stage, "diag_type": type(exc).__name__,
+                          "diag_reason": safe_reason}, ensure_ascii=False), file=sys.stderr)
         # Mensagem externa pode conter tokens, PII ou parâmetros. Nada disso é
         # impresso, retornado ou enviado ao banco. Falha ao registrar fail mantém
         # o lease até expirar; a mesma janela será retomada sem avanço antecipado.
