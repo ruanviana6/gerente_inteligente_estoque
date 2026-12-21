@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Any
 from uuid import UUID
@@ -143,6 +143,50 @@ class _TransporteComPrazo:
         return self.delegate.get(url, headers, min(timeout, remaining))
 
 
+def agregar_pedidos_abertos(raw_rows: list[dict], period_start: str, period_end: str) -> list[dict]:
+    """Agrega pedidos recentes sem misturar unidades nem alterar o payload versionado de vendas."""
+    inicio = max(date.fromisoformat(period_start), date.fromisoformat(period_end) - timedelta(days=6))
+    fim = date.fromisoformat(period_end)
+    acumulados: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in raw_rows:
+        status = row.get("status")
+        if status not in {"separating", "potential"}:
+            continue
+        product_id = str(row.get("product_id") or "")
+        if not re.fullmatch(r"[0-9]{1,30}", product_id):
+            continue
+        try:
+            dia = date.fromisoformat(str(row.get("sale_date")))
+            if dia < inicio or dia > fim:
+                continue
+            quantidade = Decimal(str(row["quantity"]))
+            devolvida = Decimal(str(row["returned_quantity"]))
+        except (KeyError, TypeError, ValueError, ArithmeticError):
+            raise SyncJobError("Linha de pedido inválida para o quadro de pedidos.")
+        chave = (product_id, status)
+        item = acumulados.setdefault(chave, {"count": 0, "all_units": True, "quantity": Decimal("0")})
+        item["count"] += 1
+        if str(row.get("sigla_unidade") or "").strip().upper() != "UN":
+            item["all_units"] = False
+        else:
+            item["quantity"] += quantidade - devolvida
+
+    produtos: dict[str, dict[str, str | None]] = {}
+    for (product_id, status), item in acumulados.items():
+        campo = "separacao" if status == "separating" else "andamento"
+        produtos.setdefault(product_id, {})[campo] = (
+            format(item["quantity"], "f") if item["all_units"] else None
+        )
+    result = []
+    for product_id, values in produtos.items():
+        result.append({
+            "id": product_id,
+            "separacao": values.get("separacao", "0"),
+            "andamento": values.get("andamento", "0"),
+        })
+    return sorted(result, key=lambda item: item["id"])
+
+
 def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callable[[], float] = time.monotonic) -> dict:
     """Processa no máximo uma janela e retorna somente códigos técnicos.
 
@@ -220,16 +264,24 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
                                  ensure_ascii=False), file=sys.stderr)
                 return {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}
 
-        def update_open_orders(control: dict) -> dict:
-            """Atualiza o quadro de pedidos usando linhas já consolidadas no Supabase."""
+        def update_open_orders(control: dict, rows: list[dict] | None = None) -> dict:
+            """Atualiza pedidos recentes com unidades lidas do ERP, sem versionar esse metadado."""
             if clock() >= deadline:
                 return {"status": "skipped_budget"}
             try:
+                if rows is None:
+                    inicio = max(date.fromisoformat(job["start"]), date.fromisoformat(job["end"]) - timedelta(days=6))
+                    reader = replace(config.reader, _transport=_TransporteComPrazo(
+                        config.reader._transport, clock, deadline
+                    ))
+                    rows = reader.read(inicio.isoformat(), job["end"])
+                produtos = agregar_pedidos_abertos(rows, job["start"], job["end"])
                 result = api.sync_job_rpc("sync_job_pedidos_abertos", {
                     "p_secret": config.secret,
                     "p_claim": job["claim"],
                     "p_run_id": control["p_run_id"],
                     "p_run_claim_token": control["p_claim_token"],
+                    "p_produtos": produtos,
                 })
                 if not isinstance(result, dict) or result.get("status") not in {
                     "updated", "skipped", "preserved_newer"
@@ -259,7 +311,7 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         if job.get("completed_run") is not None:
             completed_run = _validar_resultado(job["completed_run"], job, completed=True)
             control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
-            open_orders_status = update_open_orders(control)
+            open_orders_status = update_open_orders(control, raw_rows)
             catalog_status = update_catalog(control)
             stage = "partial_failure"
             retry_scheduled = report_partial_failure(open_orders_status, catalog_status)
@@ -306,7 +358,7 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         completed = step(job, "commit", {**control, "p_coverage_confirmed": False})
         _validar_resultado(completed, job, completed=True, count=len(rows), quantity=quantity, control=control)
         stage = "open_orders"
-        open_orders_status = update_open_orders(control)
+        open_orders_status = update_open_orders(control, raw_rows)
         stage = "catalog"
         catalog_status = update_catalog(control)
         stage = "partial_failure"
