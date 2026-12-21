@@ -844,22 +844,7 @@ def _administracao(servico: Any, contexto: Any) -> None:
         raise AuthorizationError("Nenhuma área administrativa foi autorizada.")
     if st.session_state.get("admin_area") not in todas:
         st.session_state["admin_area"] = next(iter(todas))
-    if opcoes:
-        area = st.radio("Área administrativa", list(opcoes), horizontal=True, key="admin_area")
-    else:
-        area = st.radio("Área administrativa", list(extras), horizontal=True, key="admin_area")
-    if opcoes and extras:
-        with st.expander("Outras opções administrativas", expanded=st.session_state.get("_admin_extra_ativo", False)):
-            escolha_extra = st.selectbox(
-                "Abrir área secundária",
-                ["—"] + list(extras),
-                key="admin_area_extra",
-            )
-            if escolha_extra != "—":
-                area = escolha_extra
-                st.session_state["_admin_extra_ativo"] = True
-            else:
-                st.session_state["_admin_extra_ativo"] = False
+    area = st.radio("Área administrativa", list(todas), horizontal=True, key="admin_area")
     opcoes = todas
     if opcoes[area] is not None:
         opcoes[area](servico, contexto)
