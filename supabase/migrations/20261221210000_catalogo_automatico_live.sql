@@ -551,7 +551,7 @@ begin
   if jsonb_typeof(p_row) is distinct from 'object' or exists(
     select 1 from jsonb_object_keys(p_row) x
     where x not in ('source_id','store_id','document_id','line_id','product_id','sku','product_name','category',
-      'supplier','sale_date','status','quantity','returned_quantity','source_updated_at','sigla_unidade')
+      'supplier','sale_date','status','quantity','returned_quantity','source_updated_at')
   ) then
     raise exception 'Campos de venda inválidos.' using errcode='22023';
   end if;
@@ -572,15 +572,6 @@ begin
       raise exception 'Descrição de produto inválida.' using errcode='22023';
     end if;
   end loop;
-  if p_row ? 'sigla_unidade' and p_row->'sigla_unidade'<>'null'::jsonb then
-    if jsonb_typeof(p_row->'sigla_unidade') is distinct from 'string'
-      or length(p_row->>'sigla_unidade')>20
-      or p_row->>'sigla_unidade' ~ '[[:cntrl:]]'
-      or position(chr(8232) in p_row->>'sigla_unidade')>0
-      or position(chr(8233) in p_row->>'sigla_unidade')>0 then
-      raise exception 'Unidade de medida inválida.' using errcode='22023';
-    end if;
-  end if;
   foreach k in array array['quantity','returned_quantity'] loop
     if jsonb_typeof(p_row->k) is distinct from 'number' or p_row->>k !~ '^[0-9]+(\.[0-9]{1,6})?
       or (p_row->>k)::numeric>1e9 then raise exception 'Quantidade inválida.' using errcode='22023'; end if;
