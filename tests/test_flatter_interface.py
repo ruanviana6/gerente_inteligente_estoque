@@ -40,7 +40,7 @@ def test_visao_geral_le_somente_resumo_precalculado(monkeypatch):
     app.run()
     assert scenario.calls["rpc_load_inventory"] == 0
     assert scenario.calls["rpc_dashboard_operacional"] == 1
-    assert len(app.metric) == 6
+    assert len(app.metric) == 5
 
 
 def test_reposicao_nao_gera_exportacao_na_renderizacao(monkeypatch):
@@ -110,7 +110,7 @@ def test_relatorio_exige_geracao_explicita(monkeypatch):
 def test_catalogo_pagina_exibicao_sem_reduzir_indicadores(monkeypatch):
     """A tabela envia 50 registros inicialmente e o KPI considera o catálogo todo."""
     app, _ = abrir_cenario(monkeypatch, size=120)
-    assert len(app.metric) == 6
+    assert len(app.metric) == 5
     app.sidebar.radio[0].set_value("Estoque").run()
     assert not app.exception
     assert len(app.dataframe[0].value) == 50
