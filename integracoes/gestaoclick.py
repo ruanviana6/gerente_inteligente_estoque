@@ -11,6 +11,7 @@ import json
 import math
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -828,6 +829,13 @@ def normalizar_vendas_nativas(
             line_id = _id(f"{document_id}:{product_id}:{var_suffix}:{index}")
             raw_name = item.get("nome_produto")
             product_name = _texto(raw_name, 300).strip() if isinstance(raw_name, str) and raw_name.strip() else f"SKU {sku} (nome indisponível)"
+            raw_unit = item.get("sigla_unidade")
+            if raw_unit is not None and (
+                not isinstance(raw_unit, str) or len(raw_unit) > 20
+                or any(unicodedata.category(char).startswith("C") or char in "\u2028\u2029" for char in raw_unit)
+            ):
+                raise ContratoInvalido("A linha contém unidade de medida inválida.")
+            unit = raw_unit.strip() or None if isinstance(raw_unit, str) else None
             key = (source_id, store_id, document_id, line_id)
             if key in seen:
                 raise ContratoInvalido("Linha duplicada entre páginas; reconcilie a origem.")
@@ -847,5 +855,7 @@ def normalizar_vendas_nativas(
                 "category": "",
                 "supplier": "",
             }
+            if unit is not None:
+                line["sigla_unidade"] = unit
             result.append(line)
     return result
