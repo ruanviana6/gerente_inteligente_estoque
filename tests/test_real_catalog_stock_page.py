@@ -162,3 +162,21 @@ def test_primeira_fotografia_pode_ser_iniciada_na_aba_estoque(monkeypatch):
     servico = SimpleNamespace(auth=object())
     real_catalog_controls(servico, contexto)
     assert chamadas == ["416023", "informativo"]
+
+
+def test_fotografia_automatica_preserva_flags_e_saldo_negativo_para_exibicao():
+    """A tela mostra a verdade do ERP; a camada de reposição decide se pode usar."""
+    value = exemplo()
+    value["automatic"] = True
+    value["mapping_valid"] = False
+    value["stock_integral"] = False
+    value["stock_nonnegative"] = False
+    value["products"][0]["estoque"] = "-1"
+    value["products"][1]["estoque"] = "9"
+    value["total_stock"] = "8"
+    foto = validar_fotografia(value, "loja-ficticia")
+    assert foto["automatic"] is True
+    assert foto["mapping_valid"] is False
+    assert foto["stock_integral"] is False
+    assert foto["stock_nonnegative"] is False
+    assert sum(row["estoque"] for row in foto["rows"]) == 8
