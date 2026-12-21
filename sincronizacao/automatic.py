@@ -311,7 +311,7 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         if job.get("completed_run") is not None:
             completed_run = _validar_resultado(job["completed_run"], job, completed=True)
             control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
-            open_orders_status = update_open_orders(control, raw_rows)
+            open_orders_status = update_open_orders(control)
             catalog_status = update_catalog(control)
             stage = "partial_failure"
             retry_scheduled = report_partial_failure(open_orders_status, catalog_status)
@@ -336,7 +336,7 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         if run.get("status") == "completed":
             completed_run = _validar_resultado(run, job, completed=True, count=len(rows), quantity=quantity)
             control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
-            open_orders_status = update_open_orders(control)
+            open_orders_status = update_open_orders(control, raw_rows)
             catalog_status = update_catalog(control)
             stage = "partial_failure"
             retry_scheduled = report_partial_failure(open_orders_status, catalog_status)
