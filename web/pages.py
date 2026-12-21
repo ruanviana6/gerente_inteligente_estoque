@@ -156,7 +156,12 @@ def _carregar(servico: Any, modulo: str, contexto: Any) -> dict | None:
         dados = servico.load_inventory(modulo)
     _validar_contexto(contexto, dados.get("_access_context"))
     _origem(dados)
-    render_atualidade(dados.get("metadata"))
+    metadata = dados.get("metadata", {})
+    render_atualidade(metadata)
+    if metadata.get("live_blocked_reason"):
+        st.error("Catálogo recebido, mas o motor de estoque está bloqueado: confira códigos, saldos e unidades no GestãoClick.")
+    elif metadata.get("quality_warnings"):
+        st.warning("Dados carregados com revisão necessária: " + " ".join(metadata["quality_warnings"]))
     if dados["panel"].empty:
         st.info("Ainda faltam dados de estoque e vendas para calcular os indicadores. Confira os saldos disponíveis acima ou veja os produtos que precisam de atenção em Reposição Inteligente.")
         return None
