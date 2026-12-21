@@ -104,12 +104,14 @@ def test_native_vendas_leitura_completa():
     assert rows[0]["quantity"] == 1.0
     assert rows[0]["returned_quantity"] == 0.0
     assert rows[0]["store_id"] == STORE_ID
+    assert rows[0]["sigla_unidade"] == "UN"
     assert "nome_cliente" not in rows[0]
 
     assert rows[1]["line_id"] == "421511339:67454584:12:2"
     assert rows[1]["sku"] == "67454584-12"
     assert rows[1]["product_name"] == "Body Mist"
     assert rows[1]["quantity"] == 2.5
+    assert "sigla_unidade" not in rows[1]
 
 
 def test_native_vendas_rejeita_chaves_extras_no_mapa():
@@ -148,3 +150,22 @@ def test_native_vendas_valida_configuracao_e_run_sync_check():
     assert cfg.contract_hash == fp
     with patch.dict(os.environ, {"SYNC_JOB_CONFIG_JSON": json.dumps(values)}, clear=False):
         assert run_sync.main(["--check"]) == 0
+
+
+def test_native_vendas_preserva_unidade_nao_un_sem_converter_quantidade():
+    transport = TransporteNativoFicticio([sample_native_doc(produtos=[
+        {"produto": {"produto_id": "92891999", "variacao_id": "0", "quantidade": "1.500", "sigla_unidade": "KG"}}
+    ])])
+    reader = build_reader(native_secrets(), transport)
+    row = reader.read("2026-12-14", "2026-12-20")[0]
+    assert row["quantity"] == 1.5
+    assert row["sigla_unidade"] == "KG"
+
+
+def test_native_vendas_rejeita_unidade_com_controle():
+    transport = TransporteNativoFicticio([sample_native_doc(produtos=[
+        {"produto": {"produto_id": "92891999", "variacao_id": "0", "quantidade": "1", "sigla_unidade": "UN\n"}}
+    ])])
+    reader = build_reader(native_secrets(), transport)
+    with pytest.raises(ContratoInvalido):
+        reader.read("2026-12-14", "2026-12-20")
