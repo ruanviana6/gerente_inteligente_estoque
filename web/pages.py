@@ -512,6 +512,7 @@ def _relatorios(servico: Any, contexto: Any) -> None:
                 if st.button("Abrir visão", key=f"btn_{chave}", width="stretch"):
                     st.session_state["_pagina"] = destino
                     st.rerun()
+    st.subheader("Relatório mensal")
     st.markdown("### Fechamento mensal")
     anterior = hoje_local().replace(day=1) - pd.Timedelta(days=1)
     # A data fica fora de um formulário: preparar CSV deve receber também uma
