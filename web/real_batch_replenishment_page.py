@@ -108,18 +108,10 @@ def quadro_reposicao_real_controls(servico, contexto, loja_id: str | None) -> No
                 or time.monotonic() >= entrada.get("expira", 0)):
             st.session_state.pop(_QUADRO_KEY, None)
             entrada = None
-        with st.form(f"conferir_quadro_erp_{loja_id}"):
-            consentiu = st.checkbox(
-                "Autorizo consultar somente os produtos e saldos da loja escolhida "
-                "pela API GestãoClick e cruzar com a última observação do Supabase."
-            )
-            consultar = st.form_submit_button("Consultar todos os saldos da loja")
+        consultar = st.button("Consultar todos os saldos da loja", key=f"conferir_quadro_erp_{loja_id}", type="primary")
         if consultar:
             st.session_state.pop(_QUADRO_KEY, None)
             entrada = None
-            if not consentiu:
-                st.warning("Marque a autorização de leitura antes da consulta.")
-                return
             try:
                 with st.spinner("Consultando os produtos da loja no GestãoClick…"):
                     catalogo, momento = consultar_catalogo_para_quadro(
