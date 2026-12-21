@@ -207,7 +207,10 @@ def visao_geral(servico, contexto):
         st.error('A fonte GestãoClick está conectada, mas os dados atuais não atendem aos critérios do motor de estoque.')
     elif meta.get('quality_warnings'):
         st.warning('Indicadores provisórios: ' + ' '.join(meta['quality_warnings']))
-    st.caption('Indicadores consultados no Supabase e recalculados automaticamente a cada 15 minutos.')
+    if meta.get('live'):
+        st.caption('Indicadores consultados no Supabase e recalculados automaticamente a cada 15 minutos.')
+    else:
+        st.caption('Resumo baseado na última base consolidada. A fonte automática ainda não publicou um catálogo atual.')
     resumo = dados.get('summary')
     fontes = _coletar_fontes_reais(servico, contexto)
     fotos_cache = {}
