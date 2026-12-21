@@ -85,7 +85,7 @@ def _render_kpis_stitch(resumo, dados, contexto, foto_resumo):
         (
             'Valor em estoque' if resumo else 'Total em estoque',
             valor_txt,
-            'A custo informado' if resumo else 'Unidades na última consulta',
+            'Total consolidado no resumo' if resumo else 'Unidades na última consulta',
             'info',
         ),
     ]
