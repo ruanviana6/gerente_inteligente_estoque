@@ -241,13 +241,31 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
                                  ensure_ascii=False), file=sys.stderr)
                 return {"status": "failed", "error_code": "OPEN_ORDERS_SYNC_FAILED"}
 
+        def report_partial_failure(open_orders_status: dict, catalog_status: dict) -> bool:
+            """Mantém o lote concluído em retomada e agenda nova tentativa em 15 minutos."""
+            partial = (
+                open_orders_status.get("status") in {"failed", "skipped_budget"}
+                or catalog_status.get("status") in {"failed", "skipped_budget", "not_configured"}
+            )
+            if not partial:
+                return False
+            result = api.sync_job_rpc("sync_job_partial_failure", {
+                "p_secret": config.secret, "p_claim": job["claim"],
+            })
+            if not isinstance(result, dict) or result.get("status") != "retry_scheduled":
+                raise SyncJobError("O banco não confirmou o reagendamento da sincronização parcial.")
+            return True
+
         if job.get("completed_run") is not None:
             completed_run = _validar_resultado(job["completed_run"], job, completed=True)
             control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
             open_orders_status = update_open_orders(control)
             catalog_status = update_catalog(control)
-            finish(job)
-            return {"status": "completed", "resumed": True,
+            stage = "partial_failure"
+            retry_scheduled = report_partial_failure(open_orders_status, catalog_status)
+            if not retry_scheduled:
+                finish(job)
+            return {"status": "completed", "resumed": True, "retry_scheduled": retry_scheduled,
                     "open_orders": open_orders_status, "catalog": catalog_status}
         stage = "read"
         raw_rows = reader.read(job["start"], job["end"], client=client)
@@ -268,8 +286,11 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
             control = {"p_run_id": completed_run["id"], "p_claim_token": completed_run["claim_token"]}
             open_orders_status = update_open_orders(control)
             catalog_status = update_catalog(control)
-            finish(job)
-            return {"status": "completed", "resumed": True,
+            stage = "partial_failure"
+            retry_scheduled = report_partial_failure(open_orders_status, catalog_status)
+            if not retry_scheduled:
+                finish(job)
+            return {"status": "completed", "resumed": True, "retry_scheduled": retry_scheduled,
                     "open_orders": open_orders_status, "catalog": catalog_status}
         if run.get("status") not in {"staging", "previewed"}:
             raise SyncJobError("O estado do lote não permite preparar a sincronização.")
@@ -288,9 +309,12 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         open_orders_status = update_open_orders(control)
         stage = "catalog"
         catalog_status = update_catalog(control)
-        stage = "finish"
-        finish(job)
-        return {"status": "completed", "resumed": False,
+        stage = "partial_failure"
+        retry_scheduled = report_partial_failure(open_orders_status, catalog_status)
+        if not retry_scheduled:
+            stage = "finish"
+            finish(job)
+        return {"status": "completed", "resumed": False, "retry_scheduled": retry_scheduled,
                 "open_orders": open_orders_status, "catalog": catalog_status}
     except Exception as exc:
         # Registra apenas estágio, tipo e mensagem fixa interna (sem tokens/PII).
