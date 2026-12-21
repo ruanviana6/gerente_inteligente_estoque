@@ -130,6 +130,9 @@ class FakeAPI:
             if self.fail_action == "open_orders":
                 raise RuntimeError("Falha protegida " + SECRET)
             return {"status": "updated", "product_count": 1}
+        if name == "sync_job_partial_failure":
+            assert payload == {"p_secret": SECRET, "p_claim": CLAIM}
+            return {"status": "retry_scheduled", "retry_minutes": 15}
         if name == "sync_job_catalog":
             assert payload["p_claim"] == CLAIM
             assert payload["p_run_id"] == RUN
@@ -173,7 +176,7 @@ def actions(api):
 def test_job_completo_reconcilia_reautoriza_e_preserva_cobertura_humana():
     """Uma execução faz uma janela GET, sem usuário Master ou cobertura inventada."""
     config, api, erp = setup_job()
-    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
+    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False, "retry_scheduled": True, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
     assert actions(api) == ["authorize", "begin", "stage", "preview", "authorize", "commit", "finish"]
     assert len(erp.calls) == 1
     assert "loja_id=loja-ficticia" in erp.calls[0][0]
@@ -210,7 +213,7 @@ def test_commit_ja_concluido_retomado_sem_nova_leitura():
     """Falha entre commit e finish não duplica registros nem requisita o ERP novamente."""
     config, api, erp = setup_job()
     api.job["completed_run"] = api.run_result("completed")
-    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
+    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True, "retry_scheduled": True, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
     assert erp.calls == []
     assert actions(api) == ["authorize", "finish"]
 
@@ -379,17 +382,19 @@ def test_cliente_supabase_job_nao_envia_jwt_nem_admin():
     assert api.sync_job_rpc("sync_job_catalog", catalog_payload) is None
     open_orders_payload = {"p_secret": SECRET, "p_claim": CLAIM, "p_run_id": RUN, "p_run_claim_token": TOKEN}
     assert api.sync_job_rpc("sync_job_pedidos_abertos", open_orders_payload) is None
+    assert api.sync_job_rpc("sync_job_partial_failure", {"p_secret": SECRET, "p_claim": CLAIM}) is None
     assert calls[0][0] == "POST"
     assert calls[0][1].endswith("/rest/v1/rpc/sync_job_claim")
     assert calls[1][1].endswith("/rest/v1/rpc/sync_job_catalog")
     assert calls[2][1].endswith("/rest/v1/rpc/sync_job_pedidos_abertos")
+    assert calls[3][1].endswith("/rest/v1/rpc/sync_job_partial_failure")
     assert all("Authorization" not in call[2] for call in calls)
     assert calls[0][2]["apikey"].startswith("sb_publishable_")
     with pytest.raises(AuthenticationError):
         api.rpc("sync_begin", {}, None)
     with pytest.raises(AuthorizationError):
         api.sync_job_rpc("load_inventory", {"p_secret": SECRET})
-    assert len(calls) == 3
+    assert len(calls) == 4
 
 
 @pytest.mark.parametrize("changes", [
@@ -432,18 +437,19 @@ def test_falha_catalogo_preserva_vendas_consolidadas_e_marca_job_parcial():
     config, api, erp = setup_job(include_products=True)
     api.fail_action = "catalog"
     result = executar_sincronizacao(api, config)
-    assert result == {"status": "completed", "resumed": False,
+    assert result == {"status": "completed", "resumed": False, "retry_scheduled": True,
                       "open_orders": {"status": "updated", "product_count": 1},
                       "catalog": {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}}
-    assert actions(api)[-1] == "finish"
+    assert "finish" not in actions(api)
     assert "fail" not in actions(api)
+    assert any(call[0] == "sync_job_partial_failure" for call in api.calls)
     assert len(erp.calls) == 2
 
 
 def test_cli_retorna_falha_quando_catalogo_falha(monkeypatch, capsys):
     """A carga de vendas pode concluir, mas o workflow sinaliza catálogo desatualizado."""
     monkeypatch.setenv("SYNC_JOB_CONFIG_JSON", json.dumps(configuration_values()))
-    result = {"status": "completed", "resumed": False,
+    result = {"status": "completed", "resumed": False, "retry_scheduled": True,
               "open_orders": {"status": "updated", "product_count": 1},
               "catalog": {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}}
     with patch("scripts.run_sync.SupabaseAPI"):
@@ -480,7 +486,7 @@ def test_falha_no_quadro_de_pedidos_preserva_vendas_e_sinaliza_parcial(capsys):
 def test_cli_retorna_falha_quando_pedidos_abertos_falham(monkeypatch, capsys):
     """O workflow não fica verde com o quadro de pedidos desatualizado."""
     monkeypatch.setenv("SYNC_JOB_CONFIG_JSON", json.dumps(configuration_values()))
-    result = {"status": "completed", "resumed": False,
+    result = {"status": "completed", "resumed": False, "retry_scheduled": True,
               "open_orders": {"status": "failed", "error_code": "OPEN_ORDERS_SYNC_FAILED"},
               "catalog": {"status": "not_configured"}}
     with patch("scripts.run_sync.SupabaseAPI"):
