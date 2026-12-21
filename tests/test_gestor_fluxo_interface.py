@@ -89,7 +89,7 @@ def test_saldo_antigo_e_historico_atrasado_aparecem_como_aviso(monkeypatch):
     app.button(key="gestor_carregar").click().run()
     assert not app.exception
     textos = _textos(app)
-    assert "Vendas terminam" in textos and "subestimar" in textos
+    assert "Vendas terminam" in textos and "Saldo de 20/11/2026" in textos
     selos = [str(m.value) for m in app.markdown if "-badge[" in str(m.value)]
     assert ":yellow-badge[Dados desatualizados]" in selos       # saldo velho
     assert ":red-badge[Estoque zero]" in selos                  # zero é um selo diferente do anterior
