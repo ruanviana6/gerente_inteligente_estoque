@@ -337,20 +337,23 @@ begin
 
   snapshot_date := (state.snapshot_at at time zone 'America/Fortaleza')::date;
 
-  select min(r.period_start),max(r.period_end),max(r.finished_at),
-         coalesce(bool_and(r.coverage_confirmed),false)
+  select r.period_start,r.period_end,r.finished_at,r.coverage_confirmed
     into period_start,period_end,sales_synced_at,coverage
     from public.sync_runs r
     where r.organization_id=p_org and r.source_id=state.source_id
-      and r.store_id=state.store_id and r.status='completed';
+      and r.store_id=state.store_id and r.status='completed'
+    order by r.period_end desc,r.finished_at desc limit 1;
+  coverage := coalesce(coverage,false);
   catalog_stale := state.snapshot_at < now()-interval '30 minutes';
-  sales_stale := sales_synced_at is null or sales_synced_at < now()-interval '30 minutes';
+  sales_stale := sales_synced_at is null or sales_synced_at < now()-interval '30 minutes'
+    or period_end is null or period_end < snapshot_date-1;
 
   select count(*) into unmapped_sales_rows
     from public.sales_lines_current l
     join public.sales_line_versions v on v.id=l.version_id and v.organization_id=l.organization_id
     where l.organization_id=p_org and l.source_id=state.source_id and l.store_id=state.store_id
       and v.payload->>'status'='completed'
+      and (v.payload->>'sale_date')::date between period_start and period_end
       and not exists(
         select 1 from private.catalog_stock_current c
         where c.organization_id=p_org and c.source_id=state.source_id and c.store_id=state.store_id
@@ -362,6 +365,7 @@ begin
     join public.sales_line_versions v on v.id=l.version_id and v.organization_id=l.organization_id
     where l.organization_id=p_org and l.source_id=state.source_id and l.store_id=state.store_id
       and v.payload->>'status'='completed'
+      and (v.payload->>'sale_date')::date between period_start and period_end
       and (
         (v.payload->>'quantity')::numeric<>trunc((v.payload->>'quantity')::numeric)
         or coalesce((v.payload->>'returned_quantity')::numeric,0)
@@ -417,6 +421,7 @@ begin
           and c.product_id=v.payload->>'product_id'
         where l.organization_id=p_org and l.source_id=state.source_id and l.store_id=state.store_id
           and v.payload->>'status'='completed'
+          and (v.payload->>'sale_date')::date between period_start and period_end
         group by c.codigo_interno,(v.payload->>'sale_date')::date
         having sum((v.payload->>'quantity')::numeric-
                    coalesce((v.payload->>'returned_quantity')::numeric,0))>0
