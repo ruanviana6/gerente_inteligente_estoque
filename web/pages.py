@@ -386,30 +386,10 @@ def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
                          format_func=lambda n: "Hoje" if n == 0 else f"Em {n} dias")
     aceitar = st.checkbox("Revisei as limitações do histórico e aceito uma estimativa com disponibilidade incerta.")
     projecao = projetar_painel(vista, regras, referencia, ciclo, espera, aceitar)
-    previsoes = projecao["previsao_30"].dropna()
-    caixas = projecao["caixas"].dropna()
-    colunas = st.columns(3, gap="small", wrap=True)
-    with colunas[0]:
-        metric_card("Demanda em 30 dias", f"{previsoes.sum():.1f}" if not previsoes.empty else "Não calculável",
-                    key="flatter_demanda_30", note="Soma parcial dos produtos estimáveis", width="stretch")
-    with colunas[1]:
-        metric_card("Caixas estimadas", int(caixas.sum()) if not caixas.empty else "Não calculável",
-                    key="flatter_caixas", note=f"Referência habitual: {config['reference_boxes']} caixas", width="stretch")
-    with colunas[2]:
-        metric_card("Itens com risco", int(projecao["risco"].sum()), key="flatter_risco_ciclo", tone="warning", width="stretch")
     st.caption("A referência de caixas não é um limite de capacidade. Pendências sem data confirmada não entram na projeção.")
-    tabela = projecao.copy()
-    for campo in ("previsao_30", "caixas", "unidades", "solicitar_ate"):
-        tabela[campo] = tabela[campo].map(lambda valor: "Não calculável" if pd.isna(valor) else str(valor))
-    prazo_demanda = demanda_no_prazo(vista).round(1)
-    prazo_demanda.index = vista["codigo"]
-    tabela["demanda_prazo"] = tabela["codigo"].map(prazo_demanda).map(
-        lambda valor: "Não calculável" if pd.isna(valor) else str(valor))
-    colunas_tabela = ["codigo", "nome", "estoque", "status", "demanda_prazo", "previsao_30", "caixas", "unidades",
-                      "solicitar_ate", "observacao"]
-    if contexto.can("trends.view"):
-        colunas_tabela.insert(4, "tendencia")
-    _tabela(tabela, colunas_tabela, key="reposicao_tabela")
+    from web.quadro_geral_ui import render_quadro_urgencia
+
+    render_quadro_urgencia(servico, contexto, dados, vista, projecao, regras, referencia, ciclo, aceitar)
     if not projecao.empty:
         opcoes = vista.set_index("codigo")["nome"].to_dict()
         _produto_em_foco(opcoes, "reposicao_produto")
