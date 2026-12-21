@@ -94,7 +94,6 @@ class GestaoClickReader:
         response = consulta.consultar("produtos", {})
         rows = []
         product_ids = set()
-        codes = set()
         total_stock = 0
         missing_ids = 0
         missing_codes = 0
@@ -111,10 +110,6 @@ class GestaoClickReader:
             product_ids.add(product.id)
             if product.estoque is None or product.nome is None:
                 raise ContratoInvalido("Produto sem nome ou saldo agregado; fotografia não atualizada.")
-            if product.codigo_interno is not None:
-                if product.codigo_interno in codes:
-                    raise ContratoInvalido("Código interno repetido no catálogo; integração operacional bloqueada.")
-                codes.add(product.codigo_interno)
             variation_ids = sum(1 for variation in product.variacoes if variation.id is None)
             variation_codes = sum(1 for variation in product.variacoes if variation.codigo is None)
             missing_ids += variation_ids
