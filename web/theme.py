@@ -16,19 +16,19 @@ Tone = Literal["neutral", "danger", "warning", "success", "info", "brand"]
 Width = int | Literal["stretch", "content"]
 
 PALETTE = {
-    "background": "#0B1013",
-    "sidebar": "#10171B",
-    "surface": "#151E24",
-    "brand": "#286949",
-    "brand_text": "#7CF0C3",
-    "text": "#ECF3F4",
-    "secondary": "#B7C7CC",
-    "border": "#7F969D",
-    "danger": "#FFA49F",
-    "warning": "#F1C97A",
-    "success": "#95D8AD",
-    "info": "#98CCD8",
-    "plum": "#548067",
+    "background": "#111317",
+    "sidebar": "#16191F",
+    "surface": "#1C2027",
+    "brand": "#B84B24",
+    "brand_text": "#F28B66",
+    "text": "#F1F3F5",
+    "secondary": "#9CA3AF",
+    "border": "#6B7280",
+    "danger": "#FCA5A5",
+    "warning": "#FCD34D",
+    "success": "#6EE7B7",
+    "info": "#93C5FD",
+    "plum": "#A35B76",
 }
 
 LOGO_PATH = Path(__file__).resolve().parents[1] / "assets" / "flatter-logo.jpg"
@@ -43,7 +43,7 @@ _BADGE_COLORS = {
 STYLES = """
 <style>
 .st-key-flatter_brand_logo, .st-key-flatter_brand_logo_compact {
-    background: #286949;
+    background: #B84B24;
     border-radius: 0.7rem;
     width: fit-content;
     max-width: 100%;
@@ -70,7 +70,7 @@ STYLES = """
 }
 [class*="st-key-flatter_surface_"],
 [class*="st-key-flatter_metric_"] {
-    background: #151E24;
+    background: #1C2027;
     border: 1px solid #2C3C45;
     border-radius: 0.8rem;
     padding: 1rem;
@@ -82,15 +82,15 @@ STYLES = """
     border-top-width: 3px;
 }
 [class*="st-key-flatter_metric_danger_"],
-[class*="st-key-flatter_surface_danger_"] { border-top-color: #FFA49F; }
+[class*="st-key-flatter_surface_danger_"] { border-top-color: #FCA5A5; }
 [class*="st-key-flatter_metric_warning_"],
-[class*="st-key-flatter_surface_warning_"] { border-top-color: #F1C97A; }
+[class*="st-key-flatter_surface_warning_"] { border-top-color: #FCD34D; }
 [class*="st-key-flatter_metric_success_"],
-[class*="st-key-flatter_surface_success_"] { border-top-color: #95D8AD; }
+[class*="st-key-flatter_surface_success_"] { border-top-color: #6EE7B7; }
 [class*="st-key-flatter_metric_info_"],
-[class*="st-key-flatter_surface_info_"] { border-top-color: #98CCD8; }
+[class*="st-key-flatter_surface_info_"] { border-top-color: #93C5FD; }
 [class*="st-key-flatter_metric_brand_"],
-[class*="st-key-flatter_surface_brand_"] { border-top-color: #286949; }
+[class*="st-key-flatter_surface_brand_"] { border-top-color: #B84B24; }
 [class*="st-key-flatter_"] button,
 [class*="st-key-flatter_"] input:not([type="radio"]):not([type="checkbox"]),
 [class*="st-key-flatter_"] [role="combobox"] {
@@ -102,7 +102,7 @@ STYLES = """
 [class*="st-key-flatter_"] button:focus-visible,
 [class*="st-key-flatter_"] input:focus-visible,
 [class*="st-key-flatter_"] [role="combobox"]:focus-visible {
-    outline: 2px solid #98CCD8;
+    outline: 2px solid #93C5FD;
     outline-offset: 3px;
 }
 .st-key-flatter_surface_neutral_login {
@@ -123,14 +123,14 @@ STYLES = """
 }
 /* Toque tech: profundidade e realce menta, só em classes do próprio app (sem depender do DOM interno). */
 [class*="st-key-flatter_surface_brand_"] {
-    background: linear-gradient(135deg, #17372B 0%, #151E24 75%);
-    border-color: #286949;
+    background: linear-gradient(135deg, #2E1E1A 0%, #1C2027 75%);
+    border-color: #B84B24;
     box-shadow: 0 0 0 1px rgba(124, 240, 195, 0.10), 0 10px 28px rgba(0, 0, 0, 0.40);
 }
 [class*="st-key-flatter_metric_"], [class*="st-key-flatter_surface_"] {
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.30);
 }
-[class*="st-key-flatter_metric_brand_"], [class*="st-key-flatter_surface_brand_"] { border-top-color: #7CF0C3; }
+[class*="st-key-flatter_metric_brand_"], [class*="st-key-flatter_surface_brand_"] { border-top-color: #F28B66; }
 @media (prefers-reduced-motion: no-preference) {
     [class*="st-key-flatter_metric_"], [class*="st-key-flatter_surface_"] { transition: border-color 0.2s ease; }
 }
