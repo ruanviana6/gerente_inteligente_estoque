@@ -127,6 +127,7 @@ class FakeAPI:
             assert payload["p_claim"] == CLAIM
             assert payload["p_run_id"] == RUN
             assert payload["p_run_claim_token"] == TOKEN
+            assert isinstance(payload["p_produtos"], list)
             if self.fail_action == "open_orders":
                 raise RuntimeError("Falha protegida " + SECRET)
             return {"status": "updated", "product_count": 1}
@@ -382,7 +383,7 @@ def test_cliente_supabase_job_nao_envia_jwt_nem_admin():
             "variacoes_sem_id": 0, "variacoes_sem_codigo": 0}],
     }
     assert api.sync_job_rpc("sync_job_catalog", catalog_payload) is None
-    open_orders_payload = {"p_secret": SECRET, "p_claim": CLAIM, "p_run_id": RUN, "p_run_claim_token": TOKEN}
+    open_orders_payload = {"p_secret": SECRET, "p_claim": CLAIM, "p_run_id": RUN, "p_run_claim_token": TOKEN, "p_produtos": []}
     assert api.sync_job_rpc("sync_job_pedidos_abertos", open_orders_payload) is None
     assert api.sync_job_rpc("sync_job_partial_failure", {"p_secret": SECRET, "p_claim": CLAIM}) is None
     assert calls[0][0] == "POST"
