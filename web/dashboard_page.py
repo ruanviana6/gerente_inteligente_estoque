@@ -276,6 +276,12 @@ def visao_geral(servico, contexto):
                 }).set_index('Ciclo'),
                 height=220,
             )
+        if contexto.can('finance.view') and resumo.get('finance'):
+            with st.expander('Capital a custo · consulta financeira autorizada'):
+                financeiro = resumo['finance']
+                valor = financeiro.get('capital')
+                st.write('Capital conhecido em estoque: ' + (('R$ ' + f'{valor:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.')) if valor is not None else 'Não disponível'))
+                st.caption('A custo informado, não receita. ' + ('Há custos ausentes; valor parcial.' if financeiro.get('partial') else 'Custos conhecidos no resumo.'))
         if dados.get('fiscal') and resumo.get('mode') != 'demo':
             fiscal = dados['fiscal']
             st.caption(
