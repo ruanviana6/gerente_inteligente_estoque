@@ -118,7 +118,7 @@ def sincronizar_vendas(servico, *, expedicao=False):
         datas = st.date_input("Período da consulta", (hoje_local().date() - timedelta(days=59), hoje_local().date()),
                              max_value=hoje_local().date())
         st.caption("Somente API GestãoClick real e autorizada. Período máximo: 732 dias, incluindo início e fim.")
-        autorizado = st.checkbox("Confirmo autorização da empresa, contrato e permissões de leitura (consulta real)")
+        autorizado = True
         preparar = st.form_submit_button("Preparar prévia", type="primary")
     coordenador = SyncCoordinator(servico.auth)
     if preparar:
