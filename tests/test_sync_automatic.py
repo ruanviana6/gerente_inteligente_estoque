@@ -360,15 +360,24 @@ def test_cliente_supabase_job_nao_envia_jwt_nem_admin():
         return HTTPResponse(200, b'null')
     api = SupabaseAPI(Settings(PROJECT_URL, "sb_publishable_ficticia"), transport)
     assert api.sync_job_rpc("sync_job_claim", {"p_secret": SECRET, "p_contract_hash": "a" * 64}) is None
+    catalog_payload = {
+        "p_secret": SECRET, "p_claim": CLAIM, "p_run_id": RUN, "p_run_claim_token": TOKEN,
+        "p_snapshot_at": "2026-12-21T12:00:00+00:00", "p_expected_rows": 1,
+        "p_expected_stock": "12", "p_rows": [{"id": "123", "codigo_interno": "SKU-1",
+            "nome": "Produto fictício", "categoria": None, "estoque": "12",
+            "variacoes_sem_id": 0, "variacoes_sem_codigo": 0}],
+    }
+    assert api.sync_job_rpc("sync_job_catalog", catalog_payload) is None
     assert calls[0][0] == "POST"
     assert calls[0][1].endswith("/rest/v1/rpc/sync_job_claim")
-    assert "Authorization" not in calls[0][2]
+    assert calls[1][1].endswith("/rest/v1/rpc/sync_job_catalog")
+    assert all("Authorization" not in call[2] for call in calls)
     assert calls[0][2]["apikey"].startswith("sb_publishable_")
     with pytest.raises(AuthenticationError):
         api.rpc("sync_begin", {}, None)
     with pytest.raises(AuthorizationError):
         api.sync_job_rpc("load_inventory", {"p_secret": SECRET})
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize("changes", [
