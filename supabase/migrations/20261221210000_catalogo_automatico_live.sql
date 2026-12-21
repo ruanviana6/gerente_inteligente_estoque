@@ -298,6 +298,9 @@ revoke all on function private.sync_catalog_current_core(uuid,uuid,uuid,text,tim
   private.sync_job_catalog(text,uuid,uuid,uuid,timestamptz,integer,text,jsonb),
   public.sync_job_catalog(text,uuid,uuid,uuid,timestamptz,integer,text,jsonb)
   from public,anon,authenticated,service_role;
+-- A função privada é security definer e valida segredo + claim antes de qualquer escrita.
+grant execute on function private.sync_job_catalog(text,uuid,uuid,uuid,timestamptz,integer,text,jsonb)
+  to anon,authenticated;
 grant execute on function public.sync_job_catalog(text,uuid,uuid,uuid,timestamptz,integer,text,jsonb)
   to anon,authenticated;
 
