@@ -538,5 +538,208 @@ begin
       'period_start',batch.period_start,'period_end',batch.period_end,'created_at',batch.created_at,
       'source',batch.source,'month_complete',p_month is not null));
 end $;
+
+alter table private.quadro_pedidos_abertos
+  add column if not exists automatic boolean not null default false;
+
+create or replace function private.validate_sales_line(
+  p_row jsonb,p_source_id uuid,p_store_id text,p_start date,p_end date
+) returns jsonb
+language plpgsql stable set search_path='' as $
+declare k text; q numeric; ret numeric; d date;
+begin
+  if jsonb_typeof(p_row) is distinct from 'object' or exists(
+    select 1 from jsonb_object_keys(p_row) x
+    where x not in ('source_id','store_id','document_id','line_id','product_id','sku','product_name','category',
+      'supplier','sale_date','status','quantity','returned_quantity','source_updated_at','sigla_unidade')
+  ) then
+    raise exception 'Campos de venda inválidos.' using errcode='22023';
+  end if;
+  foreach k in array array['source_id','store_id','document_id','line_id','product_id','sku','sale_date','status'] loop
+    if jsonb_typeof(p_row->k) is distinct from 'string' or length(btrim(p_row->>k)) not between 1 and 120 then
+      raise exception 'Identificador ou data inválida.' using errcode='22023';
+    end if;
+  end loop;
+  if p_row->>'source_id'<>p_source_id::text or p_row->>'store_id'<>p_store_id
+    or p_row->>'sale_date' !~ '^\d{4}-\d{2}-\d{2}
+    or p_row->>'status' not in ('potential','separating','completed','cancelled','returned','unknown') then
+    raise exception 'Escopo ou status da venda inválido.' using errcode='22023';
+  end if;
+  d:=(p_row->>'sale_date')::date;
+  if d<p_start or d>p_end then raise exception 'Venda fora do período.' using errcode='22023'; end if;
+  foreach k in array array['product_name','category','supplier'] loop
+    if p_row ? k and (jsonb_typeof(p_row->k) is distinct from 'string' or length(p_row->>k)>300) then
+      raise exception 'Descrição de produto inválida.' using errcode='22023';
+    end if;
+  end loop;
+  if p_row ? 'sigla_unidade' and p_row->'sigla_unidade'<>'null'::jsonb then
+    if jsonb_typeof(p_row->'sigla_unidade') is distinct from 'string'
+      or length(p_row->>'sigla_unidade')>20
+      or p_row->>'sigla_unidade' ~ '[[:cntrl:]]'
+      or position(chr(8232) in p_row->>'sigla_unidade')>0
+      or position(chr(8233) in p_row->>'sigla_unidade')>0 then
+      raise exception 'Unidade de medida inválida.' using errcode='22023';
+    end if;
+  end if;
+  foreach k in array array['quantity','returned_quantity'] loop
+    if jsonb_typeof(p_row->k) is distinct from 'number' or p_row->>k !~ '^[0-9]+(\.[0-9]{1,6})?
+      or (p_row->>k)::numeric>1e9 then raise exception 'Quantidade inválida.' using errcode='22023'; end if;
+  end loop;
+  q:=(p_row->>'quantity')::numeric; ret:=(p_row->>'returned_quantity')::numeric;
+  if ret>q then raise exception 'Devolução maior que a quantidade.' using errcode='22023'; end if;
+  if p_row ? 'source_updated_at' and p_row->'source_updated_at'<>'null'::jsonb then
+    if jsonb_typeof(p_row->'source_updated_at')<>'string' or length(p_row->>'source_updated_at')>40
+      or p_row->>'source_updated_at' !~ '^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})
+      or (p_row->>'source_updated_at')::timestamptz>now()+interval '5 minutes' then
+      raise exception 'Instante da alteração inválido.' using errcode='22023';
+    end if;
+  end if;
+  return p_row;
+end $;
+
+create or replace function private.pedidos_abertos_ler(p_source_id uuid,p_store_id text) returns jsonb
+language plpgsql stable security definer set search_path='' as $
+declare org uuid:=private.sync_source(p_source_id,p_store_id);
+begin
+  perform private.require_permission('inventory.view');
+  return coalesce((select jsonb_build_object('inicio',inicio,'fim',fim,'consultado_em',consultado_em,
+    'produtos',produtos,'automatic',automatic)
+    from private.quadro_pedidos_abertos
+    where organization_id=org and source_id=p_source_id and store_id=p_store_id),'{}'::jsonb);
+end $;
+
+create or replace function private.pedidos_abertos_salvar(
+  p_source_id uuid,p_store_id text,p_inicio date,p_fim date,
+  p_consultado_em timestamptz,p_produtos jsonb
+) returns boolean
+language plpgsql security definer set search_path='' as $
+declare org uuid:=private.sync_source(p_source_id,p_store_id); item jsonb; campo text;
+begin
+  perform private.require_permission('inventory.view');
+  if p_inicio is null or p_fim is null or p_fim-p_inicio not between 0 and 6
+    or p_fim>(now() at time zone 'America/Fortaleza')::date or p_consultado_em is null
+    or p_consultado_em not between now()-interval '30 minutes' and now()+interval '1 minute'
+    or jsonb_typeof(p_produtos) is distinct from 'array' or jsonb_array_length(p_produtos)>20000
+    or octet_length(p_produtos::text)>2000000 then raise exception 'Consulta de pedidos inválida'; end if;
+  for item in select value from jsonb_array_elements(p_produtos) loop
+    if jsonb_typeof(item) is distinct from 'object' or not item ?& array['id','separacao','andamento']
+      or (select count(*) from jsonb_object_keys(item))<>3 or jsonb_typeof(item->'id') is distinct from 'string'
+      or item->>'id' !~ '^[0-9]{1,30} then raise exception 'Produto inválido'; end if;
+    foreach campo in array array['separacao','andamento'] loop
+      if item->campo <> 'null'::jsonb and (jsonb_typeof(item->campo)<>'string'
+        or item->>campo !~ '^[0-9]{1,18}(\.[0-9]{1,6})?)
+      then raise exception 'Quantidade inválida'; end if;
+    end loop;
+  end loop;
+  if (select count(distinct x->>'id') from jsonb_array_elements(p_produtos) x)<>jsonb_array_length(p_produtos)
+  then raise exception 'Produto duplicado'; end if;
+  insert into private.quadro_pedidos_abertos as q
+    (organization_id,source_id,store_id,inicio,fim,consultado_em,produtos,automatic)
+  values(org,p_source_id,p_store_id,p_inicio,p_fim,p_consultado_em,p_produtos,false)
+  on conflict(organization_id,source_id,store_id) do update set inicio=excluded.inicio,fim=excluded.fim,
+    consultado_em=excluded.consultado_em,produtos=excluded.produtos,automatic=false
+    where q.consultado_em<excluded.consultado_em;
+  return found;
+end $;
+
+create function private.sync_job_pedidos_abertos(
+  p_secret text,p_claim uuid,p_run_id uuid,p_run_claim_token uuid
+) returns jsonb
+language plpgsql security definer set search_path='' as $
+declare
+  a private.sync_automations;
+  r public.sync_runs;
+  v_inicio date;
+  v_fim date;
+  v_produtos jsonb;
+  v_rows integer;
+begin
+  a:=private.sync_job_authorize(p_secret,p_claim);
+  if a.run_id is distinct from p_run_id or a.run_claim_token is distinct from p_run_claim_token then
+    raise exception 'Vínculo do job de pedidos inválido.' using errcode='42501';
+  end if;
+  select * into r from public.sync_runs
+    where id=p_run_id and organization_id=a.organization_id
+      and source_id=a.source_id and store_id=a.store_id and status='completed';
+  if not found then raise exception 'Vendas ainda não foram consolidadas.' using errcode='42501'; end if;
+  v_fim:=r.period_end;
+  if v_fim < (now() at time zone 'America/Fortaleza')::date-1 then
+    return jsonb_build_object('status','skipped','reason','historical_window');
+  end if;
+  v_inicio:=greatest(r.period_start,v_fim-6);
+  if v_inicio is null or v_fim is null or v_fim-v_inicio not between 0 and 6 then
+    raise exception 'Janela de pedidos inválida.' using errcode='22023';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',q.product_id,'separacao',q.separacao,'andamento',q.andamento
+  ) order by q.product_id),'[]'::jsonb)
+  into v_produtos
+  from (
+    select v.payload->>'product_id' product_id,
+      case
+        when count(*) filter(where v.payload->>'status'='separating')=0 then '0'
+        when count(*) filter(where v.payload->>'status'='separating'
+          and upper(btrim(coalesce(v.payload->>'sigla_unidade','')))='UN')
+          =count(*) filter(where v.payload->>'status'='separating')
+        then coalesce(sum((v.payload->>'quantity')::numeric-
+          (v.payload->>'returned_quantity')::numeric)
+          filter(where v.payload->>'status'='separating'),0)::text
+        else null
+      end separacao,
+      case
+        when count(*) filter(where v.payload->>'status'='potential')=0 then '0'
+        when count(*) filter(where v.payload->>'status'='potential'
+          and upper(btrim(coalesce(v.payload->>'sigla_unidade','')))='UN')
+          =count(*) filter(where v.payload->>'status'='potential')
+        then coalesce(sum((v.payload->>'quantity')::numeric-
+          (v.payload->>'returned_quantity')::numeric)
+          filter(where v.payload->>'status'='potential'),0)::text
+        else null
+      end andamento
+    from public.sales_lines_current l
+    join public.sales_line_versions v on v.id=l.version_id and v.organization_id=l.organization_id
+    where l.organization_id=a.organization_id and l.source_id=a.source_id and l.store_id=a.store_id
+      and (v.payload->>'sale_date')::date between v_inicio and v_fim
+      and v.payload->>'status' in ('separating','potential')
+    group by v.payload->>'product_id'
+  ) q
+  where q.product_id ~ '^[0-9]{1,30};
+
+  if jsonb_array_length(v_produtos)>10000 then
+    raise exception 'Limite de produtos em pedidos abertos excedido.' using errcode='54000';
+  end if;
+  insert into private.quadro_pedidos_abertos as q
+    (organization_id,source_id,store_id,inicio,fim,consultado_em,produtos,automatic)
+  values(a.organization_id,a.source_id,a.store_id,v_inicio,v_fim,now(),v_produtos,true)
+  on conflict(organization_id,source_id,store_id) do update set
+    inicio=excluded.inicio,fim=excluded.fim,consultado_em=excluded.consultado_em,
+    produtos=excluded.produtos,automatic=true
+    where q.consultado_em<excluded.consultado_em;
+  get diagnostics v_rows=row_count;
+  update private.sync_automations set lease_until=now()+interval '15 minutes',updated_at=now()
+    where id=a.id;
+  if v_rows=0 then
+    return jsonb_build_object('status','preserved_newer','product_count',jsonb_array_length(v_produtos));
+  end if;
+  insert into public.audit_events(organization_id,author_id,action,target,details)
+  values(a.organization_id,a.approved_by,'orders.open_auto_sync',a.source_id::text||':'||a.store_id,
+    jsonb_build_object('products',jsonb_array_length(v_produtos),'period_start',v_inicio,'period_end',v_fim));
+  return jsonb_build_object('status','updated','product_count',jsonb_array_length(v_produtos),
+    'period_start',v_inicio,'period_end',v_fim);
+end $;
+
+create function public.sync_job_pedidos_abertos(
+  p_secret text,p_claim uuid,p_run_id uuid,p_run_claim_token uuid
+) returns jsonb
+language sql security invoker set search_path='' as $
+  select private.sync_job_pedidos_abertos(p_secret,p_claim,p_run_id,p_run_claim_token)
+$;
+
+revoke all on function private.sync_job_pedidos_abertos(text,uuid,uuid,uuid),
+  public.sync_job_pedidos_abertos(text,uuid,uuid,uuid) from public,anon,authenticated,service_role;
+grant execute on function private.sync_job_pedidos_abertos(text,uuid,uuid,uuid) to anon,authenticated;
+grant execute on function public.sync_job_pedidos_abertos(text,uuid,uuid,uuid) to anon,authenticated;
+
 notify pgrst,'reload schema';
 commit;
