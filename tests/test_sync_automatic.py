@@ -472,7 +472,9 @@ def test_falha_no_quadro_de_pedidos_preserva_vendas_e_sinaliza_parcial(capsys):
     assert result["catalog"] == {"status": "not_configured"}
     assert actions(api)[-1] == "finish"
     assert "fail" not in actions(api)
-    assert "OPEN_ORDERS_SYNC_FAILED" not in capsys.readouterr().err
+    diagnostic = json.loads(capsys.readouterr().err)
+    assert diagnostic["diag_stage"] == "open_orders"
+    assert SECRET not in json.dumps(diagnostic)
 
 
 def test_cli_retorna_falha_quando_pedidos_abertos_falham(monkeypatch, capsys):
