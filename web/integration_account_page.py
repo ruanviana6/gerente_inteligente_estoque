@@ -41,7 +41,10 @@ def account_setup_controls(servico, carregar_configuracao):
         st.caption("Este passo identifica as lojas e situações acessíveis à sua chave. "
                    "Não exige preencher mapas JSON e não importa vendas.")
         with st.form("conferir_conta_gestaoclick"):
-            autorizado = True
+            autorizado = st.checkbox(
+                "Autorizo consultar lojas e situações do GestãoClick para configurar a integração",
+                key="consentimento_conferir_conta_gestaoclick",
+            )
             consultar = st.form_submit_button("Consultar lojas e situações")
         if consultar:
             st.session_state.pop(_ACCOUNT_KEY, None)
@@ -51,7 +54,7 @@ def account_setup_controls(servico, carregar_configuracao):
                 return
             try:
                 with st.spinner("Conferindo lojas e situações autorizadas…"):
-                    conta = consultar_conta(servico.auth, carregar_configuracao, autorizado=True)
+                    conta = consultar_conta(servico.auth, carregar_configuracao, autorizado=autorizado)
             except (AuthenticationError, AuthorizationError):
                 raise
             except GestaoClickError as erro:
