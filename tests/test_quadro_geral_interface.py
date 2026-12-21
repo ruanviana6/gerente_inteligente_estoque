@@ -18,6 +18,7 @@ def _textos(app):
 
 def _abrir_reposicao(monkeypatch, permissoes=PERMISSOES):
     app, (servico,) = abrir_com(monkeypatch, permissoes)
+    app.button(key="gestor_carregar").click().run()
     app.radio(key="_pagina").set_value("Reposição Inteligente").run()
     return app, servico
 
