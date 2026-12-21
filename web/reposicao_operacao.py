@@ -123,6 +123,25 @@ def _planejamento(servico: Any, contexto: Any) -> None:
 
     projecao = projetar_painel(vista, regras, referencia, ciclo, espera, aceitar)
 
+    # Barra de filtros Stitch (Categoria, Busca por texto, Status)
+    with surface("rep_filtros_stitch"):
+        rf1, rf2, rf3 = st.columns([1.3, 2.0, 1.2], gap="small")
+        with rf1:
+            cats = sorted({str(c) for c in vista.get("categoria", pd.Series(dtype=str)).dropna() if str(c).strip()}) if "categoria" in vista.columns else []
+            cat_sel = st.selectbox("Categoria", ["Todas as categorias"] + cats, key="rep_filtro_urgencia_cat")
+        with rf2:
+            txt_sel = st.text_input("Busca por texto", placeholder="Filtrar produto ou código…", key="rep_filtro_urgencia_txt").strip().lower()
+        with rf3:
+            st_sel = st.selectbox("Status", ["Todos", "Ruptura", "Crítico", "Atenção", "OK"], key="rep_filtro_urgencia_status")
+    if cat_sel != "Todas as categorias" and "categoria" in projecao.columns:
+        projecao = projecao.loc[projecao["categoria"].astype(str).eq(cat_sel)]
+    if txt_sel:
+        mask_nome = projecao["nome"].astype(str).str.lower().str.contains(txt_sel, na=False)
+        mask_cod = projecao["codigo"].astype(str).str.lower().str.contains(txt_sel, na=False)
+        projecao = projecao.loc[mask_nome | mask_cod]
+    if st_sel != "Todos" and "status" in projecao.columns:
+        projecao = projecao.loc[projecao["status"].astype(str).str.lower().str.contains(st_sel.lower(), na=False)]
+
     # 4 KPIs Stitch no topo
     elegiveis = projecao.loc[projecao["unidades"].notna() & projecao["unidades"].gt(0)]
     rupturas_n = int(vista["status"].eq("Ruptura").sum()) if "status" in vista else 0
