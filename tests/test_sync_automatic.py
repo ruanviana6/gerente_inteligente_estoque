@@ -177,7 +177,8 @@ def test_job_completo_reconcilia_reautoriza_e_preserva_cobertura_humana():
     """Uma execução faz uma janela GET, sem usuário Master ou cobertura inventada."""
     config, api, erp = setup_job()
     assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False, "retry_scheduled": True, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
-    assert actions(api) == ["authorize", "begin", "stage", "preview", "authorize", "commit", "finish"]
+    assert actions(api) == ["authorize", "begin", "stage", "preview", "authorize", "commit"]
+    assert any(call[0] == "sync_job_partial_failure" for call in api.calls)
     assert len(erp.calls) == 1
     assert "loja_id=loja-ficticia" in erp.calls[0][0]
     assert config.settings.service_role_key is config.settings.backend_secret is None
@@ -215,7 +216,8 @@ def test_commit_ja_concluido_retomado_sem_nova_leitura():
     api.job["completed_run"] = api.run_result("completed")
     assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True, "retry_scheduled": True, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
     assert erp.calls == []
-    assert actions(api) == ["authorize", "finish"]
+    assert actions(api) == ["authorize"]
+    assert any(call[0] == "sync_job_partial_failure" for call in api.calls)
 
 
 def test_revogacao_antes_commit_impede_promocao_e_checkpoint():
@@ -422,6 +424,7 @@ def test_catalogo_completo_atualiza_snapshot_no_mesmo_escopo():
     assert result["open_orders"]["status"] == "updated"
     assert result["catalog"]["status"] == "updated"
     assert result["catalog"]["product_count"] == 1
+    assert result["retry_scheduled"] is False
     assert len(erp.calls) == 2
     assert all("loja_id=loja-ficticia" in call[0] for call in erp.calls)
     name, payload = next(call for call in api.calls if call[0] == "sync_job_catalog")
@@ -476,8 +479,10 @@ def test_falha_no_quadro_de_pedidos_preserva_vendas_e_sinaliza_parcial(capsys):
     assert result["status"] == "completed"
     assert result["open_orders"] == {"status": "failed", "error_code": "OPEN_ORDERS_SYNC_FAILED"}
     assert result["catalog"] == {"status": "not_configured"}
-    assert actions(api)[-1] == "finish"
+    assert "finish" not in actions(api)
     assert "fail" not in actions(api)
+    assert result["retry_scheduled"] is True
+    assert any(call[0] == "sync_job_partial_failure" for call in api.calls)
     diagnostic = json.loads(capsys.readouterr().err)
     assert diagnostic["diag_stage"] == "open_orders"
     assert SECRET not in json.dumps(diagnostic)
