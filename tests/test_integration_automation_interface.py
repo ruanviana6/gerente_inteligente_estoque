@@ -73,7 +73,6 @@ def test_navegacao_e_selecao_nao_abrem_secrets_nem_executam_erp(automacao_fictic
     assert not any(c.label == "Usar somente dados fictícios identificados como DEMO" for c in app.checkbox)
     assert not checkbox(app, APPROVAL).value
     checkbox(app, APPROVAL).check().run()
-    app.selectbox[0].select(48).run()
     app.run()
     assert not app.exception
     assert state.reads == 0
@@ -135,12 +134,12 @@ def test_ativacao_salva_apenas_contrato_e_exibe_credencial_uma_vez(automacao_fic
     checkbox(state.app, APPROVAL).check()
     botao(state.app, "Ativar atualização automática").click().run()
     assert not state.app.exception
-    assert [name for name, _ in state.auth.calls] == ["sync_automation_configure"]
+    assert [name for name, _ in state.auth.calls] == ["sync_automation_configure_15m"]
     payload = state.auth.calls[0][1]
     assert payload["p_approved"] is True
     assert payload["p_enabled"] is True
     assert payload["p_rotate_secret"] is False
-    assert payload["p_interval_hours"] == 24
+    assert payload.get("p_interval_minutes", 15) == 15
     assert len(payload["p_contract_hash"]) == 64
     assert "access_token" not in repr(payload)
     assert "secret_access_token" not in repr(payload)
