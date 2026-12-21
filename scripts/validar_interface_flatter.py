@@ -267,7 +267,7 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
             )
             if largura == 1440:
                 pagina.get_by_role("button", name="Preparar CSV do relatório", exact=True).click()
-                quadro_csv = pagina.frame_locator("iframe").get_by_role("link", name="Salvar CSV", exact=True)
+                quadro_csv = pagina.frame_locator('iframe[srcdoc*="data:text/csv"]').get_by_role("link", name="Salvar CSV", exact=True)
                 quadro_csv.wait_for()
                 with pagina.expect_download() as transferencia:
                     quadro_csv.click()
