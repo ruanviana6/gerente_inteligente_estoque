@@ -246,3 +246,9 @@ def test_prepare_periodo_invalido_nao_faz_rpc_nem_leitura(start, end):
         SyncCoordinator(auth).prepare(source_id=SOURCE, store_id='loja1', request_key=REQUEST,
             start=start, end=end, read_all=read_all)
     assert auth.calls == []
+
+
+def test_unidade_de_pedido_nao_altera_versao_hash_de_venda():
+    """Unidade serve ao quadro operacional, mas não muda o manifesto de vendas."""
+    rows, _ = reconcile([line(sigla_unidade="UN")], SOURCE, "loja1", "2020-01-01", "2020-01-31")
+    assert "sigla_unidade" not in rows[0]
