@@ -361,8 +361,12 @@ def _area_autenticada(servico: Any) -> None:
             except (AuthenticationError, AuthorizationError):
                 _encerrar_sessao(servico)
                 st.rerun()
+            except ValueError as error:
+                st.info(str(error))
+                st.rerun()
             except AppError:
                 st.warning("Não foi possível atualizar os indicadores. Os dados anteriores foram preservados.")
+                st.rerun()
     if not permitidas:
         st.info("Sua conta está ativa, mas nenhuma funcionalidade foi liberada. Solicite acesso ao Master.")
         return
