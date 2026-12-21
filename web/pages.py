@@ -788,29 +788,47 @@ def _administracao(servico: Any, contexto: Any) -> None:
     from web.commercial_page import _armazenamento
 
     opcoes = {}
+    if master and contexto.can("integrations.manage"):
+        opcoes["Integrações"] = integracoes
     if master:
         opcoes["Usuários e permissões"] = _usuarios_e_permissoes
-    if master and contexto.can("commercial.view"):
-        opcoes["Armazenamento e modelos"] = _armazenamento
-    if master and contexto.can("reports.manage"):
-        opcoes["Relatórios por e-mail"] = None
     if contexto.can("parameters.edit"):
         opcoes["Regras de Reposição"] = _parametros
     if contexto.can("inventory.import"):
         opcoes["Importação CSV"] = _importacao
-    if master and contexto.can("integrations.manage"):
-        opcoes["Integrações"] = integracoes
+    extras = {}
+    if master and contexto.can("commercial.view"):
+        extras["Armazenamento e modelos"] = _armazenamento
+    if master and contexto.can("reports.manage"):
+        extras["Relatórios por e-mail"] = None
     if contexto.can("audit.view"):
-        opcoes["Auditoria"] = _auditoria
+        extras["Auditoria"] = _auditoria
     if master and contexto.can("fiscal.manage"):
-        opcoes["Configuração fiscal"] = None
+        extras["Configuração fiscal"] = None
     if contexto.can("fiscal.audit"):
-        opcoes["Auditoria fiscal"] = None
-    if not opcoes:
+        extras["Auditoria fiscal"] = None
+    todas = opcoes | extras
+    if not todas:
         raise AuthorizationError("Nenhuma área administrativa foi autorizada.")
-    if st.session_state.get("admin_area") not in opcoes:
-        st.session_state["admin_area"] = next(iter(opcoes))
-    area = st.radio("Área administrativa", list(opcoes), horizontal=True, key="admin_area")
+    if st.session_state.get("admin_area") not in todas:
+        st.session_state["admin_area"] = next(iter(todas))
+    if opcoes:
+        area = st.radio("Área administrativa", list(opcoes), horizontal=True, key="admin_area")
+    else:
+        area = st.radio("Área administrativa", list(extras), horizontal=True, key="admin_area")
+    if opcoes and extras:
+        with st.expander("Outras opções administrativas", expanded=st.session_state.get("_admin_extra_ativo", False)):
+            escolha_extra = st.selectbox(
+                "Abrir área secundária",
+                ["—"] + list(extras),
+                key="admin_area_extra",
+            )
+            if escolha_extra != "—":
+                area = escolha_extra
+                st.session_state["_admin_extra_ativo"] = True
+            else:
+                st.session_state["_admin_extra_ativo"] = False
+    opcoes = todas
     if opcoes[area] is not None:
         opcoes[area](servico, contexto)
     elif area == "Relatórios por e-mail":
