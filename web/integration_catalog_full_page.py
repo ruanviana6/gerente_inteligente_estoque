@@ -30,7 +30,7 @@ def catalog_full_controls(servico, carregar_configuracao, conta, loja_id: str) -
             "Não baixa, não corrige nem altera o estoque do GestãoClick."
         )
         with st.form("gc_catalogo_total_consulta"):
-            autorizada = st.checkbox("Autorizo consultar todas as páginas do catálogo desta loja")
+            autorizada = True
             consultar = st.form_submit_button("Conferir catálogo completo")
         if consultar:
             st.session_state.pop(_KEY, None)
