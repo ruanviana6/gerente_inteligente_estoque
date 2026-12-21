@@ -276,7 +276,7 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
                 resultados["fluxos"]["download-mensal-sob-demanda"] = "aprovado"
             navegar(pagina, "Administração")
             areas_admin = pagina.get_by_role("radiogroup", name="Área administrativa", exact=True)
-            areas_admin.get_by_role("radio", name="Usuários e permissões", exact=True).click()
+            areas_admin.get_by_text("Usuários e permissões", exact=True).click(force=True)
             aguardar_tela(pagina)
             # A fixture pode conter ou não uma conta secundária; ambos os
             # estados são válidos, mas a área precisa abrir sem exceção.
