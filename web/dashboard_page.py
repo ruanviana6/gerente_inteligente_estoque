@@ -77,6 +77,29 @@ def _render_kpis_stitch(resumo, dados, contexto, foto_resumo):
         cobertura_txt = '—'
         valor_txt = '—'
 
+    with st.container(border=True):
+        fc1, fc2, fc3 = st.columns([1.4, 2.0, 1.2], gap='small')
+        with fc1:
+            filtro_cat = st.selectbox(
+                'Categoria',
+                ['Todas as categorias', 'Perfumes Femininos', 'Perfumes Masculinos', 'Body Mist', 'Hidratantes'],
+                key='vg_filtro_categoria',
+            )
+        with fc2:
+            filtro_texto = st.text_input(
+                'Busca por texto',
+                placeholder='Buscar produto, código ou pedido…',
+                key='vg_filtro_texto',
+            ).strip()
+        with fc3:
+            filtro_status = st.selectbox(
+                'Status',
+                ['Todos', 'Crítico', 'Atenção', 'OK'],
+                key='vg_filtro_status',
+            )
+    if filtro_texto or filtro_cat != 'Todas as categorias' or filtro_status != 'Todos':
+        st.caption(f'Filtro ativo · Categoria: {filtro_cat} · Status: {filtro_status}' + (f' · Busca: "{filtro_texto}"' if filtro_texto else ''))
+
     cards = [
         ('Itens críticos', criticos, 'Risco antes da reposição', 'danger'),
         ('A repor', a_repor_txt, 'Pedir até ' + (reposicao.get('next_request') or 'conferir prazo'), 'warning'),
