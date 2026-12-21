@@ -40,8 +40,13 @@ def test_quadro_ja_mostra_os_itens_sem_nenhuma_confirmacao_e_marca_a_incerteza(m
 
 
 def test_com_aceite_o_quadro_lista_produtos_quantidades_e_motivos_sem_selecionar(monkeypatch):
-    app, _ = _abrir_reposicao(monkeypatch)
+    app, servico = _abrir_reposicao(monkeypatch)
     assert not app.exception
+    assert app.radio(key="_pagina").value == "Reposição Inteligente"
+    assert app.radio(key="reposicao_area").value == "Planejamento"
+    assert servico.context().can("replenishment.view")
+    assert "replenishment.view" in servico.consultas
+    assert not servico.dados["panel"].empty
     app.checkbox(key="reposicao_aceitar_incerteza").check().run()
     assert not app.exception
     itens = int(next(m.value for m in app.metric if m.label == "Produtos a repor"))
