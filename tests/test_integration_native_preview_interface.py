@@ -15,7 +15,7 @@ from integracoes.native_preview import PreviaVendasNativas
 from web.auth import AccessContext
 
 ORG = "10000000-0000-4000-8000-000000000001"
-CONSENTIMENTO_CONTA = "Autorizo consultar as lojas e situações da minha conta"
+CONSENTIMENTO_CONTA = "Autorizo consultar lojas e situações do GestãoClick para configurar a integração"
 CONSENTIMENTO_AMOSTRA = "Autorizo consultar uma amostra real de vendas desta loja"
 PRIVADO = "SEGREDO-FICTICIO-NUNCA-RENDERIZAR"
 PRODUTO = "900000000123"
