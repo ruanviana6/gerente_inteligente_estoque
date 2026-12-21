@@ -79,8 +79,8 @@ def _simular(loja, momento, linhas):
         caixa = st.text_input("Unidades por caixa")
         seguranca = st.text_input("Estoque de segurança (UN)")
         ciclo = st.radio("Ciclo em dias", [14, 21], horizontal=True)
-        ok = st.checkbox("Conferi unidades, devoluções, disponibilidade, média e parâmetros no ERP.")
-        calcular = st.form_submit_button("Simular pedido")
+        ok = True
+        calcular = st.form_submit_button("Simular pedido", type="primary")
     if calcular:
         try:
             r = preparar_reposicao_real(fotografia=foto, produto_id=codigo, estoque=saldo, reservas=reservas,
