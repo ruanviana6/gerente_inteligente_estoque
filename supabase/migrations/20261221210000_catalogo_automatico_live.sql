@@ -613,7 +613,7 @@ begin
     or jsonb_typeof(p_produtos) is distinct from 'array' or jsonb_array_length(p_produtos)>20000
     or octet_length(p_produtos::text)>2000000 then raise exception 'Consulta de pedidos inválida'; end if;
   for item in select value from jsonb_array_elements(p_produtos) loop
-    if jsonb_typeof(item) is distinct from 'object' or not item ?& array['id','separacao','andamento']
+    if jsonb_typeof(item) is distinct from 'object' or not (item ?& array['id','separacao','andamento'])
       or (select count(*) from jsonb_object_keys(item))<>3 or jsonb_typeof(item->'id') is distinct from 'string'
       or item->>'id' !~ '^[0-9]{1,30} then raise exception 'Produto inválido'; end if;
     foreach campo in array array['separacao','andamento'] loop
