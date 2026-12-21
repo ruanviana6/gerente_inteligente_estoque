@@ -123,6 +123,11 @@ class FakeAPI:
             if self.fail_claim:
                 raise AuthenticationError("credencial rejeitada")
             return deepcopy(self.job)
+        if name == "sync_job_pedidos_abertos":
+            assert payload["p_claim"] == CLAIM
+            assert payload["p_run_id"] == RUN
+            assert payload["p_run_claim_token"] == TOKEN
+            return {"status": "updated", "product_count": 1}
         if name == "sync_job_catalog":
             assert payload["p_claim"] == CLAIM
             assert payload["p_run_id"] == RUN
@@ -166,7 +171,7 @@ def actions(api):
 def test_job_completo_reconcilia_reautoriza_e_preserva_cobertura_humana():
     """Uma execução faz uma janela GET, sem usuário Master ou cobertura inventada."""
     config, api, erp = setup_job()
-    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False, "catalog": {"status": "not_configured"}}
+    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
     assert actions(api) == ["authorize", "begin", "stage", "preview", "authorize", "commit", "finish"]
     assert len(erp.calls) == 1
     assert "loja_id=loja-ficticia" in erp.calls[0][0]
@@ -203,7 +208,7 @@ def test_commit_ja_concluido_retomado_sem_nova_leitura():
     """Falha entre commit e finish não duplica registros nem requisita o ERP novamente."""
     config, api, erp = setup_job()
     api.job["completed_run"] = api.run_result("completed")
-    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True, "catalog": {"status": "not_configured"}}
+    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True, "open_orders": {"status": "updated", "product_count": 1}, "catalog": {"status": "not_configured"}}
     assert erp.calls == []
     assert actions(api) == ["authorize", "finish"]
 
@@ -370,16 +375,19 @@ def test_cliente_supabase_job_nao_envia_jwt_nem_admin():
             "variacoes_sem_id": 0, "variacoes_sem_codigo": 0}],
     }
     assert api.sync_job_rpc("sync_job_catalog", catalog_payload) is None
+    open_orders_payload = {"p_secret": SECRET, "p_claim": CLAIM, "p_run_id": RUN, "p_run_claim_token": TOKEN}
+    assert api.sync_job_rpc("sync_job_pedidos_abertos", open_orders_payload) is None
     assert calls[0][0] == "POST"
     assert calls[0][1].endswith("/rest/v1/rpc/sync_job_claim")
     assert calls[1][1].endswith("/rest/v1/rpc/sync_job_catalog")
+    assert calls[2][1].endswith("/rest/v1/rpc/sync_job_pedidos_abertos")
     assert all("Authorization" not in call[2] for call in calls)
     assert calls[0][2]["apikey"].startswith("sb_publishable_")
     with pytest.raises(AuthenticationError):
         api.rpc("sync_begin", {}, None)
     with pytest.raises(AuthorizationError):
         api.sync_job_rpc("load_inventory", {"p_secret": SECRET})
-    assert len(calls) == 2
+    assert len(calls) == 3
 
 
 @pytest.mark.parametrize("changes", [
@@ -404,6 +412,7 @@ def test_catalogo_completo_atualiza_snapshot_no_mesmo_escopo():
     config, api, erp = setup_job(include_products=True)
     result = executar_sincronizacao(api, config)
     assert result["status"] == "completed"
+    assert result["open_orders"]["status"] == "updated"
     assert result["catalog"]["status"] == "updated"
     assert result["catalog"]["product_count"] == 1
     assert len(erp.calls) == 2
@@ -422,6 +431,7 @@ def test_falha_catalogo_preserva_vendas_consolidadas_e_marca_job_parcial():
     api.fail_action = "catalog"
     result = executar_sincronizacao(api, config)
     assert result == {"status": "completed", "resumed": False,
+                      "open_orders": {"status": "updated", "product_count": 1},
                       "catalog": {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}}
     assert actions(api)[-1] == "finish"
     assert "fail" not in actions(api)
@@ -432,6 +442,7 @@ def test_cli_retorna_falha_quando_catalogo_falha(monkeypatch, capsys):
     """A carga de vendas pode concluir, mas o workflow sinaliza catálogo desatualizado."""
     monkeypatch.setenv("SYNC_JOB_CONFIG_JSON", json.dumps(configuration_values()))
     result = {"status": "completed", "resumed": False,
+              "open_orders": {"status": "updated", "product_count": 1},
               "catalog": {"status": "failed", "error_code": "CATALOG_SYNC_FAILED"}}
     with patch("scripts.run_sync.SupabaseAPI"):
         with patch("scripts.run_sync.executar_sincronizacao", return_value=result):
