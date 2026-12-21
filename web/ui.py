@@ -112,37 +112,123 @@ def _recuperacao(servico: Any) -> None:
 
 
 def _login(servico: Any) -> None:
-    """Apresenta acesso restrito por e-mail e senha, sem cadastro público."""
-    with surface("login"):
-        brand_header()
-        page_header("Gerente Inteligente de Estoque", "Acompanhe o estoque e decida com dados.")
-        st.subheader("Acesse sua conta")
-        st.caption("Somente usuários autorizados pelo Master podem acessar os dados.")
-        aviso = st.session_state.pop("_auth_notice", None)
-        if aviso:
-            st.warning(aviso)
-        with st.form("login", clear_on_submit=True):
-            email = st.text_input("E-mail", max_chars=254, autocomplete="email")
-            senha = st.text_input("Senha", type="password", autocomplete="current-password")
-            lembrar = st.checkbox("Manter acesso neste navegador por até 30 dias", value=True)
-            st.caption("Use esta opção apenas em um dispositivo pessoal. Sair encerra o acesso.")
-            entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
-        if entrar:
-            try:
-                with st.spinner("Confirmando acesso…"):
-                    contexto = servico.auth.login(email, senha)
-                _limpar_apresentacao(servico)
-                if lembrar and contexto is not None and hasattr(servico.auth, "remember_browser"):
-                    try:
-                        set_browser_cookie(servico.auth.remember_browser())
-                    except AppError:
-                        st.session_state["_persistence_notice"] = "Você entrou, mas não foi possível lembrar este navegador. Seu acesso nesta aba continua válido."
-                else:
-                    set_browser_cookie(None)
-                st.rerun()
-            except AppError:
-                st.error("Não foi possível entrar. Confira os dados e se sua conta está autorizada.")
-        _recuperacao(servico)
+    """Tela de login no padrão Stitch: card centralizado, grafite escuro e terracota."""
+    st.html(
+        """
+        <style>
+        .flatter-login-brand {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #B84B24;
+            border-radius: 8px;
+            padding: 8px 18px;
+            margin-bottom: 14px;
+        }
+        .flatter-login-brand .wordmark {
+            color: #FFFFFF;
+            font-family: Georgia, serif;
+            font-size: 20px;
+            font-weight: 700;
+            letter-spacing: -0.3px;
+            line-height: 1.1;
+        }
+        .flatter-login-brand .sub {
+            color: #FFFFFF;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            margin-top: 2px;
+        }
+        .flatter-login-eyebrow {
+            color: #9CA3AF;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            margin: 0 0 4px 0;
+        }
+        .flatter-login-title {
+            color: #F1F3F5;
+            font-size: 24px;
+            font-weight: 700;
+            line-height: 1.25;
+            margin: 0 0 4px 0;
+        }
+        .flatter-login-desc {
+            color: #9CA3AF;
+            font-size: 14px;
+            margin: 0 0 18px 0;
+        }
+        .flatter-login-section {
+            color: #F1F3F5;
+            font-size: 18px;
+            font-weight: 700;
+            margin: 0 0 2px 0;
+        }
+        .flatter-login-hint {
+            color: #9CA3AF;
+            font-size: 13px;
+            margin: 0 0 14px 0;
+        }
+        </style>
+        """
+    )
+    _, centro, _ = st.columns([1, 1.35, 1])
+    with centro:
+        with surface("login"):
+            st.html(
+                '<div class="flatter-login-brand">'
+                '<span class="wordmark">Flatter</span>'
+                '<span class="sub">Beauty &amp; Scents</span>'
+                "</div>"
+                '<p class="flatter-login-eyebrow">Inteligência de Estoque</p>'
+                '<h1 class="flatter-login-title">Gerente Inteligente de Estoque</h1>'
+                '<p class="flatter-login-desc">Acompanhe o estoque e decida com dados.</p>'
+                '<h2 class="flatter-login-section">Acesse sua conta</h2>'
+                '<p class="flatter-login-hint">Somente usuários autorizados pelo Master podem acessar os dados.</p>'
+            )
+            aviso = st.session_state.pop("_auth_notice", None)
+            if aviso:
+                st.warning(aviso)
+            with st.form("login", clear_on_submit=True):
+                email = st.text_input(
+                    "E-mail",
+                    max_chars=254,
+                    autocomplete="email",
+                    placeholder="ruan@flatter.com.br",
+                )
+                senha = st.text_input(
+                    "Senha",
+                    type="password",
+                    autocomplete="current-password",
+                    placeholder="Digite sua senha",
+                )
+                lembrar = st.checkbox("Manter acesso neste navegador por até 30 dias", value=True)
+                st.caption("Use esta opção apenas em um dispositivo pessoal. Sair encerra o acesso.")
+                entrar = st.form_submit_button("Entrar", type="primary", width="stretch")
+            if entrar:
+                try:
+                    with st.spinner("Confirmando acesso…"):
+                        contexto = servico.auth.login(email, senha)
+                    _limpar_apresentacao(servico)
+                    if lembrar and contexto is not None and hasattr(servico.auth, "remember_browser"):
+                        try:
+                            set_browser_cookie(servico.auth.remember_browser())
+                        except AppError:
+                            st.session_state["_persistence_notice"] = (
+                                "Você entrou, mas não foi possível lembrar este navegador. "
+                                "Seu acesso nesta aba continua válido."
+                            )
+                    else:
+                        set_browser_cookie(None)
+                    st.rerun()
+                except AppError:
+                    st.error("Não foi possível entrar. Confira os dados e se sua conta está autorizada.")
+            _recuperacao(servico)
+            st.caption("Precisa de acesso? Procure o responsável Master.")
 
 
 def _conta(servico: Any, contexto: Any) -> None:
