@@ -18,7 +18,8 @@ sincronizados nesta versão.
   todas as páginas, quantidades e identificadores. Não publica carga parcial.
 - A carga inicial percorre até 732 dias do mais recente para o mais antigo.
   As próximas janelas ficam disponíveis depois de uma hora, até completar a carga.
-  Depois, o intervalo padrão é de 24 horas entre janelas.
+  Depois, a próxima janela é agendada a cada 15 minutos, respeitando o horário
+  comercial de Fortaleza (08:00–18:00). O intervalo é fixo e validado no banco.
 - A rotina alterna revisão recente com revisão histórica. A sobreposição de
   14 dias ajuda a recuperar alterações; um marcador de progresso recupera
   atrasos maiores que essa janela. Cancelamentos antigos dependem da revisão
@@ -47,10 +48,13 @@ a chave enxergou todas as vendas da empresa.
 
 ## Configuração protegida do executor
 
-O workflow `.github/workflows/sincronizacao.yml` precisa existir na branch
-padrão `main` para o GitHub executar o cron. Ele faz checkout explicitamente
-de `implementacao/web-supabase`; a aplicação continua publicada nessa branch.
-Adicionar o arquivo apenas à branch do Streamlit não inicia o agendamento.
+O workflow `.github/workflows/sincronizacao.yml` já existe na branch padrão
+`main` e dispara a cada 15 minutos entre 08:00 e 18:00 no horário de Fortaleza.
+Ele faz checkout explicitamente de `implementacao/web-supabase`; a aplicação
+continua publicada nessa branch. O banco também agenda a próxima janela para
+15 minutos após cada conclusão normal, evitando que o cron execute trabalho
+fora da frequência configurada. Durante a carga histórica, a próxima janela
+continua espaçada em 60 minutos para controlar o volume.
 
 Em **GitHub → Settings → Environments → sincronizacao**, guardar um Secret
 chamado `SYNC_JOB_CONFIG_JSON`. Ele contém um objeto JSON com:
