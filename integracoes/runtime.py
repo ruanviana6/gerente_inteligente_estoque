@@ -152,7 +152,7 @@ class GestaoClickReader:
         filters = {**self._fixed_filters,
                    self._period_filters["start"]: first.isoformat(),
                    self._period_filters["end"]: last.isoformat()}
-        consulta = client or GestaoClickClient(self.config, self._contrato, self._transport)
+        consulta = client or self.new_client()
         response = consulta.consultar("vendas", filters)
         if isinstance(self._mapa, MapaVendasNativasGestaoClick):
             normalizer = normalizar_vendas_nativas
