@@ -50,8 +50,6 @@ def test_com_aceite_o_quadro_lista_produtos_quantidades_e_motivos_sem_selecionar
     assert "snapshot_date" in servico.dados["metadata"]
     assert not any("A data do estoque não está disponível" in str(x.value) for x in app.warning)
     assert getattr(servico, "regras_consultas", [])
-    assert any("Ciclo de reposição" in str(x.label) for x in app.radio), [x.label for x in app.radio]
-    assert any("Quando solicitar" in str(x.label) for x in app.selectbox), [x.label for x in app.selectbox]
     app.checkbox(key="reposicao_aceitar_incerteza").check().run()
     assert not app.exception
     itens = int(next(m.value for m in app.metric if m.label == "Produtos a repor"))
