@@ -73,7 +73,7 @@ expedicao(SimpleNamespace(auth=f), f.contexto)
     assert not app.exception
     app.button(key="exp_tab_atraso").click().run()
     app.button(key="exp_fonte_loja_001_toggle_itens").click().run()
-    app.text_area[0].set_value("Cliente reagendou")
+    app.text_area[0].set_value("Cliente reagendou").run()
     app.button(key="exp_fonte_loja_001_salvar_obs").click().run()
     assert fila.obs == "Cliente reagendou"
     app.number_input[0].set_value(2)
