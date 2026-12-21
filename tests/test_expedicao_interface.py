@@ -76,13 +76,13 @@ expedicao(SimpleNamespace(auth=f), f.contexto)
     app.text_area[0].set_value("Cliente reagendou").run()
     app.button(key="exp_fonte_loja_001_salvar_obs").click().run()
     assert fila.obs == "Cliente reagendou"
-    app.number_input[0].set_value(2)
+    next(w for w in app.number_input if w.label.startswith("SKU A")).set_value(2).run()
     app.button(key="salvar_exp_fonte_loja_001_r0").click().run()
     assert fila.salvos == {"001": 2}
     app.button(key="exp_fonte_loja_001r1").click().run()
     assert fila.separado
     app.selectbox[0].set_value("Retirada").run()
-    app.text_input[0].set_value("Pessoa fictícia")
+    app.text_input[0].set_value("Pessoa fictícia").run()
     app.button(key="exp_fonte_loja_001_confirmar_r1").click().run()
     assert fila.despachado and not app.exception
     assert fila.acoes[-1][1]["p_detalhe"] == "Pessoa fictícia"
