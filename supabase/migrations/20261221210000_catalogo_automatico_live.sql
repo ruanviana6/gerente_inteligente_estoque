@@ -663,6 +663,9 @@ begin
       and source_id=a.source_id and store_id=a.store_id and status='completed';
   if not found then raise exception 'Vendas ainda não foram consolidadas.' using errcode='42501'; end if;
   v_fim:=r.period_end;
+  if v_fim is null or v_fim>(now() at time zone 'America/Fortaleza')::date then
+    raise exception 'Janela de pedidos fora do calendário permitido.' using errcode='22023';
+  end if;
   if v_fim < (now() at time zone 'America/Fortaleza')::date-1 then
     return jsonb_build_object('status','skipped','reason','historical_window');
   end if;
