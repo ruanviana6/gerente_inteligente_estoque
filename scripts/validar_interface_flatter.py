@@ -276,12 +276,14 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
                 resultados["fluxos"]["download-mensal-sob-demanda"] = "aprovado"
             navegar(pagina, "Administração")
             areas_admin = pagina.get_by_role("radiogroup", name="Área administrativa", exact=True)
-            areas_admin.get_by_text("Usuários e permissões", exact=True).click(force=True)
+            areas_admin.get_by_role("radio", name="Usuários e permissões", exact=True).check(force=True)
             aguardar_tela(pagina)
             # A fixture pode conter ou não uma conta secundária; ambos os
             # estados são válidos, mas a área precisa abrir sem exceção.
             if pagina.get_by_label("Usuário para editar", exact=True).count() == 0:
                 pagina.get_by_text("Ainda não há outra conta autorizada para editar.", exact=True).wait_for()
+            else:
+                pagina.get_by_label("Usuário para editar", exact=True).wait_for()
             resultados["telas"][f"administracao-{largura}"] = verificar_layout(
                 pagina, f"administracao-{largura}", destino, estrito, miniaturas,
             )
