@@ -40,8 +40,7 @@ def test_correcao_pendente_impede_separacao():
     """Uma quantidade alterada não pode ser separada antes de salvar."""
     tela = _tela(False)
     assert any(b.label == "Marcar como separado" for b in tela.button)
-    tela.number_input[0].set_value(2)
-    tela.button(key="exp_F_L_Pv1").click().run()
+    tela.number_input[0].set_value(2).run()
     assert not tela.exception
     assert any("alterações não salvas" in c.value.lower() for c in tela.caption)
     assert not any(b.label == "Marcar como separado" for b in tela.button)
@@ -51,8 +50,7 @@ def test_correcao_pendente_impede_despacho():
     """Uma quantidade alterada também bloqueia despacho após separação."""
     tela = _tela(True)
     tela.selectbox[0].set_value("Correios").run()
-    tela.number_input[0].set_value(1)
-    tela.button(key="exp_F_L_Pv1").click().run()
+    tela.number_input[0].set_value(1).run()
     assert not tela.exception
     assert any("alterações não salvas" in c.value.lower() for c in tela.caption)
     assert not any(b.label == "Saiu / Despachar" for b in tela.button)
