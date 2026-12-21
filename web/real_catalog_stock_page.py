@@ -24,16 +24,18 @@ def validar_fotografia(value, loja):
         raise ContratoInvalido("A fotografia não pertence à loja autorizada.")
     if value.get("found") is False and set(value) == {"found", "store_id"}:
         return None
+    automatic = value.get("automatic") is True
     produtos = value.get("products")
     n = value.get("product_count")
-    if value.get("found") is not True or not isinstance(produtos, list) or type(n) is not int or not 1 <= n <= 1000 or len(produtos) != n:
+    limite = 10000 if automatic else 1000
+    if value.get("found") is not True or not isinstance(produtos, list) or type(n) is not int or not 1 <= n <= limite or len(produtos) != n:
         raise ContratoInvalido("A fotografia não possui cobertura reconciliada.")
     try:
         data = datetime.fromisoformat(value["created_at"].replace("Z", "+00:00"))
         total = Decimal(str(value["total_stock"]))
     except (KeyError, ValueError, TypeError, InvalidOperation, AttributeError):
         raise ContratoInvalido("Metadados da fotografia inválidos.") from None
-    if data.utcoffset() is None or not total.is_finite() or total < 0:
+    if data.utcoffset() is None or not total.is_finite() or (total < 0 and not automatic):
         raise ContratoInvalido("A fotografia não possui data ou saldo válido.")
     linhas = []
     vistos = set()
@@ -51,7 +53,7 @@ def validar_fotografia(value, loja):
             saldo = Decimal(str(valor))
         except InvalidOperation:
             raise ContratoInvalido("Quantidade de estoque inválida.") from None
-        if not saldo.is_finite() or saldo < 0 or saldo > Decimal("1000000000000"):
+        if not saldo.is_finite() or (saldo < 0 and not automatic) or abs(saldo) > Decimal("1000000000000"):
             raise ContratoInvalido("Quantidade de estoque fora do limite.")
         nome, categoria, codigo_interno = (row.get(k) for k in ("nome", "categoria", "codigo_interno"))
         for campo, rotulo in ((nome, "nome"), (categoria, "categoria"), (codigo_interno, "código interno")):
@@ -72,7 +74,11 @@ def validar_fotografia(value, loja):
     if soma != total:
         raise ContratoInvalido("Os saldos da fotografia não conciliam.")
     linhas.sort(key=lambda x: int(x["Produto (ID)"]))
-    return {"store_id": loja, "created_at": data, "total_stock": total, "rows": linhas}
+    return {"store_id": loja, "created_at": data, "total_stock": total, "rows": linhas,
+            "automatic": automatic, "snapshot_id": value.get("snapshot_id"),
+            "mapping_valid": value.get("mapping_valid", True),
+            "stock_integral": value.get("stock_integral", True),
+            "stock_nonnegative": value.get("stock_nonnegative", True)}
 
 
 
@@ -135,8 +141,9 @@ def real_catalog_controls(servico, contexto):
         return
     from web.real_stock_refresh_page import atualizar_fotografia_estoque
 
-    # A primeira fotografia também deve poder ser criada a partir de Estoque.
-    atualizar_fotografia_estoque(servico, contexto, loja_id)
+    # A fotografia automática substitui a necessidade de consulta manual recorrente.
+    if foto is None or not foto.get("automatic"):
+        atualizar_fotografia_estoque(servico, contexto, loja_id)
     if foto is None:
         st.info(
             f"A loja {loja_id} ainda não possui fotografia real salva. "
@@ -148,6 +155,16 @@ def real_catalog_controls(servico, contexto):
     a.metric("Produtos consultados", len(foto["rows"]))
     b.metric("Total em estoque na consulta", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
     st.caption(f'Loja {foto["store_id"]} · Estoque consultado em {data:%d/%m/%Y %H:%M} (Fortaleza).')
+    if foto["automatic"]:
+        st.caption("Catálogo sincronizado automaticamente com o GestãoClick, sem depender de abrir esta tela.")
+    else:
+        st.caption("Fotografia manual do catálogo; não representa atualização automática.")
+    if not foto["mapping_valid"]:
+        st.error("Há códigos internos ausentes ou duplicados. O motor de estoque não usará esta fotografia.")
+    if not foto["stock_integral"]:
+        st.warning("Há saldos fracionários. O motor de estoque aguarda validação da unidade.")
+    if not foto["stock_nonnegative"]:
+        st.warning("Há saldos negativos. O motor de estoque permanece bloqueado até a conferência.")
     st.warning(
         "O saldo corresponde à data da consulta indicada acima. "
         "Não subtraia vendas observadas deste saldo nem use a lista para fazer pedidos automaticamente."
