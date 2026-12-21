@@ -318,6 +318,8 @@ declare
   coverage boolean := false;
   unmapped_sales_rows integer := 0;
   sales_integral boolean := true;
+  catalog_stale boolean := false;
+  sales_stale boolean := true;
   snapshot_date date;
 begin
   if not exists(select 1 from public.app_users where user_id=p_user and organization_id=p_org and active) then
@@ -341,6 +343,8 @@ begin
     from public.sync_runs r
     where r.organization_id=p_org and r.source_id=state.source_id
       and r.store_id=state.store_id and r.status='completed';
+  catalog_stale := state.snapshot_at < now()-interval '30 minutes';
+  sales_stale := sales_synced_at is null or sales_synced_at < now()-interval '30 minutes';
 
   select count(*) into unmapped_sales_rows
     from public.sales_lines_current l
@@ -375,7 +379,7 @@ begin
         'snapshot_date',snapshot_date,'created_at',state.snapshot_at,
         'catalog_updated_at',state.snapshot_at,'sales_synced_at',sales_synced_at,
         'coverage_confirmed',coverage,'unmapped_sales_rows',unmapped_sales_rows,
-        'sales_precision_valid',sales_integral
+        'sales_precision_valid',sales_integral,'catalog_stale',catalog_stale,'sales_stale',sales_stale
       ));
   end if;
 
@@ -435,8 +439,9 @@ begin
       'month_complete',false,'live',true,'live_ready',true,
       'catalog_updated_at',state.snapshot_at,'sales_synced_at',sales_synced_at,
       'coverage_confirmed',coverage,'unmapped_sales_rows',unmapped_sales_rows,
-      'sales_precision_valid',sales_integral,
-      'demand_ready',sales_integral and coverage and unmapped_sales_rows=0,
+      'sales_precision_valid',sales_integral,'catalog_stale',catalog_stale,'sales_stale',sales_stale,
+      'demand_ready',sales_integral and coverage and unmapped_sales_rows=0
+        and not catalog_stale and not sales_stale,
       'catalog_mapping_valid',state.mapping_valid,
       'catalog_missing_variation_ids',state.missing_variation_ids,
       'catalog_missing_variation_codes',state.missing_variation_codes
