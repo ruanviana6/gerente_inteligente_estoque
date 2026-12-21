@@ -775,5 +775,26 @@ revoke all on function private.sync_job_partial_failure(text,uuid),
 grant execute on function private.sync_job_partial_failure(text,uuid) to anon,authenticated;
 grant execute on function public.sync_job_partial_failure(text,uuid) to anon,authenticated;
 
+
+create or replace function private.sync_automation_reschedule_interval()
+returns trigger
+language plpgsql
+set search_path=''
+as $
+declare minutes integer;
+begin
+  if new.last_success is distinct from old.last_success and new.last_error_code is null then
+    minutes:=greatest(1,least(1440,coalesce(new.interval_minutes,15)));
+    new.next_due:=now()+make_interval(mins=>minutes);
+  end if;
+  return new;
+end $;
+
+drop trigger if exists sync_automations_interval_minutes on private.sync_automations;
+create trigger sync_automations_interval_minutes
+before update of last_success on private.sync_automations
+for each row
+execute function private.sync_automation_reschedule_interval();
+
 notify pgrst,'reload schema';
 commit;
