@@ -281,7 +281,10 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
             # A tela começa pela escolha da operação; o seletor de usuário
             # só aparece depois de selecionar explicitamente "Editar acessos".
             operacao_usuarios = pagina.get_by_label("Operação de usuários", exact=True)
-            operacao_usuarios.select_option(label="Editar acessos")
+            # Streamlit renderiza selectbox como combobox React Aria, não como
+            # elemento HTML <select>; confirma a opção visível pelo teclado.
+            operacao_usuarios.click()
+            operacao_usuarios.press("Enter")
             aguardar_tela(pagina)
             if pagina.get_by_label("Usuário para editar", exact=True).count() == 0:
                 pagina.get_by_text("Ainda não há outra conta autorizada para editar.", exact=True).wait_for()
