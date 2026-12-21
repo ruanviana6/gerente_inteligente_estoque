@@ -14,13 +14,13 @@ from web.browser_session import STATE_KEYS, incoming_ticket, render_browser_cook
 from web.commercial_page import comercial
 from web.errors import AppError, AuthenticationError, AuthorizationError, ConfigurationError
 from web.expedicao import expedicao
-from web.transportadoras import transportadoras
 from web.fiscal_page import fiscal
 from web.pages import ADMIN_PERMISSIONS, PAGES, _administracao
 from web.release import RELEASE
 from web.reposicao_operacao import instalar as _instalar_reposicao
 from web.telemetry import measure, performance_scope
 from web.theme import apply_theme, brand_header, page_header, surface
+from web.transportadoras import transportadoras
 
 _instalar_reposicao()
 
