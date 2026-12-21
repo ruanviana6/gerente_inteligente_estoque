@@ -110,10 +110,7 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
     st.subheader(f"Alertas da loja {loja}")
     st.caption("Saldo da consulta e vendas brutas dos sete dias completos anteriores. "
                "A cobertura é uma estimativa sem ajuste de devoluções, reservas ou períodos de ruptura.")
-    if not st.checkbox("Autorizo consultar catálogo e vendas no GestãoClick", key=chave + "_ok"):
-        st.button("Atualizar agora", key=chave + "_inativo", disabled=True, width="stretch",
-                  help="Autorize a consulta acima para atualizar os alertas.")
-        return
+    # Autorização única vem da configuração Master em Administração.
     auto = st.toggle("Atualizar a cada 5 minutos nesta tela", key=chave + "_auto")
 
     def verificar():
