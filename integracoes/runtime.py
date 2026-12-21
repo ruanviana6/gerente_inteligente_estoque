@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
+from integracoes.catalog_preview import _projetar
 from integracoes.gestaoclick import (
     ContratoGestaoClick,
     ContratoInvalido,
@@ -74,6 +75,68 @@ class GestaoClickReader:
     _fixed_filters: Mapping[str, str]
     _transport: TransporteConsulta | None = None
 
+    def read_catalog(self, client: GestaoClickClient | None = None) -> dict:
+        """Lê o catálogo completo da loja no grão de produto-pai.
+
+        O saldo raiz é agregado entre as variações; não atribui saldo a uma
+        variação sem identidade confirmada.
+        """
+        endpoint = self._contrato.recursos.get("produtos")
+        if endpoint is None:
+            raise ContratoInvalido("O contrato aprovado não inclui GET /produtos.")
+        if "loja_id" not in endpoint.filtros:
+            raise ContratoInvalido("O GET /produtos não documenta o filtro obrigatório de loja.")
+        consulta = client or GestaoClickClient(self.config, self._contrato, self._transport)
+        response = consulta.consultar("produtos", {})
+        rows = []
+        product_ids = set()
+        codes = set()
+        total_stock = 0
+        missing_ids = 0
+        missing_codes = 0
+        for raw in response.registros:
+            projected, _, _ = _projetar(
+                {"code": 200, "status": "success", "data": [raw]},
+                max_exibidos=1,
+            )
+            if len(projected) != 1:
+                raise ContratoInvalido("O catálogo não retornou um produto completo.")
+            product = projected[0]
+            if product.id in product_ids:
+                raise ContratoInvalido("O catálogo repetiu um product_id entre páginas.")
+            product_ids.add(product.id)
+            if product.estoque is None or product.nome is None:
+                raise ContratoInvalido("Produto sem nome ou saldo agregado; fotografia não atualizada.")
+            if product.codigo_interno is not None:
+                if product.codigo_interno in codes:
+                    raise ContratoInvalido("Código interno repetido no catálogo; integração operacional bloqueada.")
+                codes.add(product.codigo_interno)
+            variation_ids = sum(1 for variation in product.variacoes if variation.id is None)
+            variation_codes = sum(1 for variation in product.variacoes if variation.codigo is None)
+            missing_ids += variation_ids
+            missing_codes += variation_codes
+            total_stock += product.estoque
+            rows.append({
+                "id": product.id,
+                "codigo_interno": product.codigo_interno,
+                "nome": product.nome,
+                "categoria": product.categoria,
+                "estoque": format(product.estoque, "f"),
+                "variacoes_sem_id": variation_ids,
+                "variacoes_sem_codigo": variation_codes,
+            })
+        if not rows:
+            raise ContratoInvalido("O catálogo completo retornou zero produtos.")
+        return {
+            "rows": rows,
+            "product_count": len(rows),
+            "total_stock": format(total_stock, "f"),
+            "missing_variation_ids": missing_ids,
+            "missing_variation_codes": missing_codes,
+            "pages": response.paginas,
+            "coverage_confirmed": True,
+        }
+
     def read(self, start: date | str, end: date | str) -> list[dict]:
         """Consulta vendas GET e normaliza o resultado completo, sem gravar no banco.
 
@@ -90,8 +153,8 @@ class GestaoClickReader:
         filters = {**self._fixed_filters,
                    self._period_filters["start"]: first.isoformat(),
                    self._period_filters["end"]: last.isoformat()}
-        client = GestaoClickClient(self.config, self._contrato, self._transport)
-        response = client.consultar("vendas", filters)
+        consulta = client or GestaoClickClient(self.config, self._contrato, self._transport)
+        response = consulta.consultar("vendas", filters)
         if isinstance(self._mapa, MapaVendasNativasGestaoClick):
             normalizer = normalizar_vendas_nativas
         elif isinstance(self._mapa, MapaDocumentoGestaoClick):
@@ -126,7 +189,12 @@ def build_reader(
     spec = _json(values, contract_name)
     builder = (ContratoGestaoClick.from_openapi if contract_name == "GESTAOCLICK_OPENAPI_JSON"
                else ContratoGestaoClick.from_read_contract)
-    contrato = builder(spec, config.base_url, ("vendas",))
+    try:
+        contrato = builder(spec, config.base_url, ("vendas", "produtos"))
+    except ContratoInvalido:
+        # Contratos legados continuam sincronizando vendas; catálogo só é
+        # ativado quando o administrador incluiu explicitamente o recurso.
+        contrato = builder(spec, config.base_url, ("vendas",))
     field_map = _json(values, "GESTAOCLICK_FIELD_MAP_JSON")
     statuses = _json(values, "GESTAOCLICK_STATUS_MAP_JSON")
     if (not statuses or any(not isinstance(value, str) for value in statuses.values()) or
