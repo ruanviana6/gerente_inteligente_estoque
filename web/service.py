@@ -136,7 +136,7 @@ class Service:
             raise AuthorizationError("As permissões mudaram durante a consulta do resumo.")
         if not isinstance(result, dict):
             raise ValueError("Resumo indisponível.")
-        if original.profile.role == "Master":
+        if original.profile.role == "Master" and original.can("replenishment.view"):
             data = self.load_inventory("dashboard.view")
             metadata = data.get("metadata", {})
             if metadata.get("live"):
