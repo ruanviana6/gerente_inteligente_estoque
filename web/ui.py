@@ -179,11 +179,8 @@ def _login(servico: Any) -> None:
     _, centro, _ = st.columns([1, 1.35, 1])
     with centro:
         with surface("login"):
+            brand_header()
             st.html(
-                '<div class="flatter-login-brand">'
-                '<span class="wordmark">Flatter</span>'
-                '<span class="sub">Beauty &amp; Scents</span>'
-                "</div>"
                 '<p class="flatter-login-eyebrow">Inteligência de Estoque</p>'
                 '<h1 class="flatter-login-title">Gerente Inteligente de Estoque</h1>'
                 '<p class="flatter-login-desc">Acompanhe o estoque e decida com dados.</p>'
@@ -228,7 +225,6 @@ def _login(servico: Any) -> None:
                 except AppError:
                     st.error("Não foi possível entrar. Confira os dados e se sua conta está autorizada.")
             _recuperacao(servico)
-            st.caption("Precisa de acesso? Procure o responsável Master.")
 
 
 def _conta(servico: Any, contexto: Any) -> None:
