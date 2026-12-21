@@ -120,6 +120,8 @@ class FakeAPI:
         self.calls.append((name, deepcopy(payload)))
         assert payload["p_secret"] == SECRET
         if name == "sync_job_claim":
+            if self.fail_claim:
+                raise AuthenticationError("credencial rejeitada")
             return deepcopy(self.job)
         if name == "sync_job_catalog":
             assert payload["p_claim"] == CLAIM
@@ -435,3 +437,13 @@ def test_cli_retorna_falha_quando_catalogo_falha(monkeypatch, capsys):
         with patch("scripts.run_sync.executar_sincronizacao", return_value=result):
             assert main(["--run"]) == 1
     assert json.loads(capsys.readouterr().out) == result
+
+
+def test_erro_401_da_credencial_supabase_tem_diagnostico_seguro(capsys):
+    """Distingue chave/URL do Supabase de segredo ou aprovação do job."""
+    config, api, _ = setup_job()
+    api.fail_claim = True
+    assert executar_sincronizacao(api, config) == {"status": "failed", "error_code": "SYNC_FAILED"}
+    diagnostico = json.loads(capsys.readouterr().err)
+    assert diagnostico["diag_stage"] == "claim"
+    assert diagnostico["diag_reason"] == "SUPABASE_API_KEY_OR_URL_REJECTED"
