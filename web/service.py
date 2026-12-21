@@ -170,6 +170,29 @@ class Service:
                 "p_module": module, "p_month": _dia(month).isoformat() if month is not None else None,
             }, module)
         resultado = normalizar_payload(payload, original.can("finance.view"))
+        metadata = resultado.get("metadata", {})
+        if metadata.get("live") and metadata.get("live_ready"):
+            avisos = []
+            if not metadata.get("coverage_confirmed", False):
+                avisos.append("A abrangência histórica das vendas ainda não foi confirmada.")
+            if metadata.get("unmapped_sales_rows", 0):
+                avisos.append(f"{metadata['unmapped_sales_rows']} linhas concluídas não encontraram produto no catálogo.")
+            if not metadata.get("sales_precision_valid", True):
+                avisos.append("Há quantidades fracionárias fora do contrato atual do motor.")
+            if metadata.get("catalog_stale"):
+                avisos.append("O saldo do catálogo está há mais de 30 minutos sem confirmação.")
+            if metadata.get("sales_stale"):
+                avisos.append("As vendas estão há mais de 30 minutos sem sincronização.")
+            if avisos:
+                painel = resultado["panel"].copy()
+                if not painel.empty:
+                    painel["requer_revisao"] = True
+                    painel["aviso_qualidade"] = painel["aviso_qualidade"].fillna("").map(
+                        lambda texto: " | ".join([parte for parte in [texto, *avisos] if parte])
+                    )
+                resultado["panel"] = painel
+                metadata["quality_warnings"] = avisos
+                resultado["metadata"] = metadata
         # A consulta final acontece depois do motor: não entregar dados cuja
         # autorização mudou durante uma operação potencialmente demorada.
         contexto = self.auth.require(module)
