@@ -33,6 +33,11 @@ def _mostrar_carga(estado):
     st.caption(f"Sincronização: {nomes.get(estado['situacao'], 'indisponível')} · Última carga completa: {horario}")
 
 
+def _marcar_quantidade_pendente(chave):
+    """Marca a revisão como alterada antes de reexecutar a página."""
+    st.session_state[chave] = True
+
+
 def _itens(servico, contexto, args, chave, pronto):
     """Carrega itens do pedido sob demanda (via botão) e vincula alterações à revisão."""
     from web.pages import _validar_contexto
@@ -66,6 +71,8 @@ def _itens(servico, contexto, args, chave, pronto):
     feito = sum(salvos.values())
     st.progress(feito / total if total else 0.0, text=f"{feito} de {total} unidades conferidas")
     valores = {}
+    pendencia_key = f"{chave}_{revisao}_quantidade_pendente"
+    st.session_state.setdefault(pendencia_key, False)
     for codigo, item in itens.items():
         qtd = item["qtd"]
         valores[codigo] = st.number_input(
@@ -75,13 +82,18 @@ def _itens(servico, contexto, args, chave, pronto):
             step=1,
             value=salvos.get(codigo, 0),
             key=f"{chave}_{revisao}_{codigo}",
+            on_change=_marcar_quantidade_pendente,
+            args=(pendencia_key,),
         )
     col_a, col_b = st.columns([1, 1], gap="small")
     with col_a:
         if st.button("Salvar quantidades", key=f"salvar_{chave}_{revisao}", width="stretch"):
             auth.rpc("expedicao_itens", args | {"p_revisao": revisao, "p_valores": valores}, "shipping.manage")
+            st.session_state[pendencia_key] = False
             st.rerun()
-    if any(q != salvos.get(codigo, 0) for codigo, q in valores.items()):
+    if st.session_state.get(pendencia_key, False) or any(
+        q != salvos.get(codigo, 0) for codigo, q in valores.items()
+    ):
         st.caption("Há alterações não salvas nas quantidades.")
         return False
     if not conferir(itens, salvos):
