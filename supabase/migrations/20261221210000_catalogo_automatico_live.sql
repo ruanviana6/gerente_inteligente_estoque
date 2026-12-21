@@ -747,7 +747,7 @@ grant execute on function public.sync_job_pedidos_abertos(text,uuid,uuid,uuid) t
 
 create function private.sync_job_partial_failure(p_secret text,p_claim uuid) returns jsonb
 language plpgsql security definer set search_path='' as $
-declare a private.sync_automations;
+declare a private.sync_automations; v_minutes integer;
 begin
   a:=private.sync_job_authorize(p_secret,p_claim);
   if a.run_id is null or not exists(
@@ -756,13 +756,14 @@ begin
   ) then
     raise exception 'Não há lote consolidado para reagendar.' using errcode='42501';
   end if;
-  update private.sync_automations set next_due=now()+interval '15 minutes',
+  v_minutes:=greatest(1,least(1440,coalesce(a.interval_minutes,15)));
+  update private.sync_automations set next_due=now()+make_interval(mins=>v_minutes),
     claim=null,lease_until=null,last_error_code='SYNC_PARTIAL',updated_at=now()
     where id=a.id;
   insert into public.audit_events(organization_id,author_id,action,target,details)
   values(a.organization_id,a.approved_by,'integrations.automation.partial_failure',a.id::text,
-    jsonb_build_object('run_id',a.run_id,'retry_minutes',15));
-  return jsonb_build_object('status','retry_scheduled','retry_minutes',15);
+    jsonb_build_object('run_id',a.run_id,'retry_minutes',v_minutes));
+  return jsonb_build_object('status','retry_scheduled','retry_minutes',v_minutes);
 end $;
 
 create function public.sync_job_partial_failure(p_secret text,p_claim uuid) returns jsonb
