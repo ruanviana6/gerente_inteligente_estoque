@@ -196,12 +196,18 @@ def _historico_real_secundario(servico, contexto, fontes, fotos_cache):
             st.warning(str(erro) if isinstance(erro, GestaoClickError) else 'Não foi possível consultar os dados da loja.')
 
 
+@st.fragment(run_every=900)
 def visao_geral(servico, contexto):
     """Abre direto com KPIs, atualidade e 'Precisa de atenção hoje', sem cliques prévios."""
     page_header('Visão Geral', 'O que precisa de atenção, por quê e onde conferir.')
 
     dados = servico.dashboard()
     meta = dados.get('metadata') or {}
+    if meta.get('live_blocked_reason'):
+        st.error('A fonte GestãoClick está conectada, mas os dados atuais não atendem aos critérios do motor de estoque.')
+    elif meta.get('quality_warnings'):
+        st.warning('Indicadores provisórios: ' + ' '.join(meta['quality_warnings']))
+    st.caption('Indicadores consultados no Supabase e recalculados automaticamente a cada 15 minutos.')
     resumo = dados.get('summary')
     fontes = _coletar_fontes_reais(servico, contexto)
     fotos_cache = {}
