@@ -223,13 +223,13 @@ class SupabaseAPI:
         return self._request("POST", "/rest/v1/rpc/" + name, payload)
 
     def sync_job_rpc(self, name: str, payload: dict) -> Any:
-        """Restringe a sincronização agendada a quatro RPCs e um segredo dedicado.
+        """Restringe a sincronização agendada a cinco RPCs e um segredo dedicado.
 
         Não reutiliza JWT do Master, chave administrativa ou segredo de sessão.
         O banco vincula o segredo à organização e revalida a autorização em
         cada etapa; o cliente não permite escolher outro endpoint pelo job.
         """
-        if name not in {"sync_job_claim", "sync_job_step", "sync_job_catalog", "sync_job_pedidos_abertos"} or not isinstance(payload, dict):
+        if name not in {"sync_job_claim", "sync_job_step", "sync_job_catalog", "sync_job_pedidos_abertos", "sync_job_partial_failure"} or not isinstance(payload, dict):
             raise AuthorizationError("Operação não permitida para o agendador de sincronização.")
         expected = (
             {"p_secret", "p_contract_hash"} if name == "sync_job_claim" else
@@ -253,10 +253,13 @@ class SupabaseAPI:
                     or payload["p_action"] not in {"authorize", "begin", "stage", "preview", "commit", "finish", "fail"}
                     or not isinstance(payload["p_payload"], dict)):
                 raise AppError("Etapa de sincronização inválida.")
-        elif name in {"sync_job_catalog", "sync_job_pedidos_abertos"}:
-            for field in ("p_claim", "p_run_id", "p_run_claim_token"):
-                if not isinstance(payload[field], str) or not re.fullmatch(r"[a-f0-9-]{36}", payload[field]):
-                    raise AppError("Vínculo do job inválido.")
+        elif name in {"sync_job_catalog", "sync_job_pedidos_abertos", "sync_job_partial_failure"}:
+            if not isinstance(payload["p_claim"], str) or not re.fullmatch(r"[a-f0-9-]{36}", payload["p_claim"]):
+                raise AppError("Vínculo do job inválido.")
+            if name in {"sync_job_catalog", "sync_job_pedidos_abertos"}:
+                for field in ("p_run_id", "p_run_claim_token"):
+                    if not isinstance(payload[field], str) or not re.fullmatch(r"[a-f0-9-]{36}", payload[field]):
+                        raise AppError("Vínculo do job inválido.")
             if name == "sync_job_catalog" and (
                 not isinstance(payload["p_snapshot_at"], str) or not 20 <= len(payload["p_snapshot_at"]) <= 40
                 or type(payload["p_expected_rows"]) is not int or not 1 <= payload["p_expected_rows"] <= 10000
