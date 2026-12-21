@@ -269,6 +269,11 @@ class SupabaseAPI:
                 or not isinstance(payload["p_rows"], list)
             ):
                 raise AppError("Fotografia de catálogo inválida.")
+            if name == "sync_job_pedidos_abertos" and (
+                not isinstance(payload["p_produtos"], list) or len(payload["p_produtos"]) > 10000
+                or any(not isinstance(item, dict) for item in payload["p_produtos"])
+            ):
+                raise AppError("Quadro de pedidos inválido.")
         try:
             size = len(json.dumps(payload, allow_nan=False).encode("utf-8"))
         except (ValueError, TypeError, OverflowError):
