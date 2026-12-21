@@ -145,7 +145,7 @@ def actions(api):
 def test_job_completo_reconcilia_reautoriza_e_preserva_cobertura_humana():
     """Uma execução faz uma janela GET, sem usuário Master ou cobertura inventada."""
     config, api, erp = setup_job()
-    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False}
+    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False, "catalog": {"status": "not_configured"}}
     assert actions(api) == ["authorize", "begin", "stage", "preview", "authorize", "commit", "finish"]
     assert len(erp.calls) == 1
     assert "loja_id=loja-ficticia" in erp.calls[0][0]
@@ -182,7 +182,7 @@ def test_commit_ja_concluido_retomado_sem_nova_leitura():
     """Falha entre commit e finish não duplica registros nem requisita o ERP novamente."""
     config, api, erp = setup_job()
     api.job["completed_run"] = api.run_result("completed")
-    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True}
+    assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True, "catalog": {"status": "not_configured"}}
     assert erp.calls == []
     assert actions(api) == ["authorize", "finish"]
 
