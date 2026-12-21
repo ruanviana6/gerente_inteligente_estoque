@@ -127,6 +127,8 @@ class FakeAPI:
             assert payload["p_claim"] == CLAIM
             assert payload["p_run_id"] == RUN
             assert payload["p_run_claim_token"] == TOKEN
+            if self.fail_action == "open_orders":
+                raise RuntimeError("Falha protegida " + SECRET)
             return {"status": "updated", "product_count": 1}
         if name == "sync_job_catalog":
             assert payload["p_claim"] == CLAIM
@@ -458,3 +460,28 @@ def test_erro_401_da_credencial_supabase_tem_diagnostico_seguro(capsys):
     diagnostico = json.loads(capsys.readouterr().err)
     assert diagnostico["diag_stage"] == "claim"
     assert diagnostico["diag_reason"] == "SUPABASE_API_KEY_OR_URL_REJECTED"
+
+
+def test_falha_no_quadro_de_pedidos_preserva_vendas_e_sinaliza_parcial(capsys):
+    """A projeção de pedidos pode falhar sem desfazer o commit de vendas."""
+    config, api, _ = setup_job()
+    api.fail_action = "open_orders"
+    result = executar_sincronizacao(api, config)
+    assert result["status"] == "completed"
+    assert result["open_orders"] == {"status": "failed", "error_code": "OPEN_ORDERS_SYNC_FAILED"}
+    assert result["catalog"] == {"status": "not_configured"}
+    assert actions(api)[-1] == "finish"
+    assert "fail" not in actions(api)
+    assert "OPEN_ORDERS_SYNC_FAILED" not in capsys.readouterr().err
+
+
+def test_cli_retorna_falha_quando_pedidos_abertos_falham(monkeypatch, capsys):
+    """O workflow não fica verde com o quadro de pedidos desatualizado."""
+    monkeypatch.setenv("SYNC_JOB_CONFIG_JSON", json.dumps(configuration_values()))
+    result = {"status": "completed", "resumed": False,
+              "open_orders": {"status": "failed", "error_code": "OPEN_ORDERS_SYNC_FAILED"},
+              "catalog": {"status": "not_configured"}}
+    with patch("scripts.run_sync.SupabaseAPI"):
+        with patch("scripts.run_sync.executar_sincronizacao", return_value=result):
+            assert main(["--run"]) == 1
+    assert json.loads(capsys.readouterr().out) == result
