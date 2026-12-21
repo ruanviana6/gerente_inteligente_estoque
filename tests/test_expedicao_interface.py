@@ -82,7 +82,7 @@ expedicao(SimpleNamespace(auth=f), f.contexto)
     app.button(key="exp_fonte_loja_001r1").click().run()
     assert fila.separado
     app.selectbox[0].set_value("Retirada").run()
-    app.text_input[0].set_value("Pessoa fictícia").run()
+    next(w for w in app.text_input if w.label == "Quem retirou?").set_value("Pessoa fictícia").run()
     app.button(key="exp_fonte_loja_001_confirmar_r1").click().run()
     assert fila.despachado and not app.exception
     assert fila.acoes[-1][1]["p_detalhe"] == "Pessoa fictícia"
