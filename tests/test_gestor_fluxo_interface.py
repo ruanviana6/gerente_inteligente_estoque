@@ -12,6 +12,7 @@ class Servico(ServicoFicticio):
     """Acrescenta as regras de ciclo exigidas pela página de reposição."""
 
     def replenishment_rules(self, referencia):
+        self.regras_consultas = getattr(self, "regras_consultas", []) + [referencia]
         return {"configuration": {"cycle_primary": 30, "cycle_alternative": 60, "reference_boxes": 100},
                 "rules": []}
 
