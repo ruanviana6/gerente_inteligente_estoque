@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from web.theme import page_header
+from web.theme import metric_card, page_header
 
 FUSO_FORTALEZA = ZoneInfo("America/Fortaleza")
 
@@ -234,6 +234,17 @@ def transportadoras(servico: Any, contexto: Any) -> None:
         cidade=cidade_busca,
         nome=nome_busca,
     )
+
+    # --- KPIs Stitch ---
+    estados_unicos = sorted({uf for item in registros for uf in item.get("estados", [])})
+    cidades_unicas = {normalizar_texto(c) for item in registros for c in item.get("cidades", []) if normalizar_texto(c)}
+    tk1, tk2, tk3 = st.columns(3, gap="small")
+    with tk1:
+        metric_card("Transportadoras", str(len(registros)), key="transp_kpi_total", note="Cadastradas na base", tone="info", width="stretch")
+    with tk2:
+        metric_card("Estados atendidos", str(len(estados_unicos)), key="transp_kpi_ufs", note=", ".join(estados_unicos[:5]) or "Nenhum UF ainda", tone="success", width="stretch")
+    with tk3:
+        metric_card("Cidades mapeadas", str(len(cidades_unicas)), key="transp_kpi_cidades", note="No filtro atual: " + str(len(filtradas)), tone="warning", width="stretch")
 
     # --- Resultados da consulta ---
     st.caption(f"{len(filtradas)} de {len(registros)} transportadora(s) / excursão(ões) exibida(s).")
