@@ -27,16 +27,9 @@ def atualizar_fotografia_estoque(servico, contexto, loja_id: str) -> None:
             "e permite salvar uma nova fotografia histórica no Supabase. Não altera o ERP, "
             "não faz baixa de estoque e não gera pedido."
         )
-        with st.form("estoque_conferir_conta"):
-            consentimento = st.checkbox(
-                "Autorizo consultar lojas e situações do GestãoClick para atualizar esta fotografia"
-            )
-            iniciar = st.form_submit_button("Conferir conexão e loja do estoque")
+        iniciar = st.button("Atualizar produtos e saldos da loja", key="estoque_conferir_conta_btn", type="primary")
         if iniciar:
             st.session_state.pop(_CONTA_ESTOQUE, None)
-            if not consentimento:
-                st.warning("Autorize a consulta das lojas antes de continuar.")
-                return
             try:
                 with st.spinner("Conferindo lojas e situações reais…"):
                     conta = consultar_conta(servico.auth, _secrets, autorizado=True)
