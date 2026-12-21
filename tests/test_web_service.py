@@ -354,3 +354,18 @@ def test_fabrica_nao_guarda_chave_administrativa_no_estado(monkeypatch):
     assert servico.auth.api.settings.service_role_key is None
     assert chave not in repr(estado)
     assert servico.auth.api._administrative_key_provider() == chave
+
+
+def test_fonte_live_sem_cobertura_exige_revisao_explicita():
+    """Dados do ERP continuam visíveis, mas sugestões ficam marcadas como incertas."""
+    payload = payload_ficticio()
+    payload["metadata"].update({
+        "live": True, "live_ready": True, "coverage_confirmed": False,
+        "unmapped_sales_rows": 0, "sales_precision_valid": True,
+        "catalog_stale": False, "sales_stale": False, "demand_ready": False,
+    })
+    auth = AuthFalso({"inventory.view"}, role="Master", payload=payload)
+    resultado = Service(auth).load_inventory("inventory.view")
+    assert resultado["metadata"]["quality_warnings"]
+    assert resultado["panel"]["requer_revisao"].all()
+    assert resultado["panel"]["aviso_qualidade"].str.contains("abrangência histórica").all()
