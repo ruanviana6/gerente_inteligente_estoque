@@ -17,14 +17,16 @@ SENSIVEL = "SEGREDO-FICTICIO-NUNCA-RENDERIZAR"
 
 
 def configurar_catalogo(monkeypatch):
-    """Responde só ao GET catálogo; preserva os demais endpoints de testes."""
+    """Responde só ao GET catálogo e registra a consulta sem tocar na rede."""
     from integracoes.gestaoclick import TransporteHTTPS
 
     original = TransporteHTTPS.get
+    consultas_catalogo = []
 
     def get(self, url, headers, timeout):
         if urlsplit(url).path != "/produtos":
             return original(self, url, headers, timeout)
+        consultas_catalogo.append(url)
         payload = {
             "code": 200, "status": "success",
             "meta": {"total_registros": 22, "pagina_atual": 1, "limite_por_pagina": 5},
@@ -39,11 +41,12 @@ def configurar_catalogo(monkeypatch):
         return RespostaGestaoClick(200, json.dumps(payload).encode())
 
     monkeypatch.setattr("integracoes.gestaoclick.TransporteHTTPS.get", get)
+    return consultas_catalogo
 
 
 def test_catalogo_nao_e_consultado_antes_da_acao_explicita(previa_ficticia, monkeypatch):
     e = previa_ficticia
-    configurar_catalogo(monkeypatch)
+    consultas_catalogo = configurar_catalogo(monkeypatch)
     selecionar_loja(e)
     anteriores = list(e.gets)
     assert e.gets == anteriores
@@ -51,7 +54,7 @@ def test_catalogo_nao_e_consultado_antes_da_acao_explicita(previa_ficticia, monk
     assert not e.auth.calls
     botao(e.app, "Conferir catálogo e estoque").click().run()
     assert not e.app.exception
-    assert any(urlsplit(url).path == "/produtos" for url in e.gets[len(anteriores):])
+    assert any(urlsplit(url).path == "/produtos" for url in consultas_catalogo)
     assert not e.auth.calls
 
 
@@ -61,6 +64,7 @@ def test_catalogo_e_estoque_da_loja_nao_alteram_indicadores(previa_ficticia, mon
     selecionar_loja(e)
     botao(e.app, "Conferir catálogo e estoque").click().run()
     assert not e.app.exception
+    assert any(urlsplit(url).path == "/produtos" for url in consultas_catalogo)
     assert any("Catálogo consultado" in str(x.value) for x in e.app.success)
     tabelas = [str(x.value.to_dict()) for x in e.app.dataframe]
     assert any("FL-PROD-001" in x and "FL-001-A" in x for x in tabelas)
