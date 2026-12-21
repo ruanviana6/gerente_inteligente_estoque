@@ -237,6 +237,7 @@ class SupabaseAPI:
             {"p_secret", "p_claim", "p_run_id", "p_run_claim_token", "p_snapshot_at",
              "p_expected_rows", "p_expected_stock", "p_rows"} if name == "sync_job_catalog" else
             {"p_secret", "p_claim"} if name == "sync_job_partial_failure" else
+            {"p_secret", "p_claim", "p_run_id", "p_run_claim_token", "p_produtos"} if name == "sync_job_pedidos_abertos" else
             {"p_secret", "p_claim", "p_run_id", "p_run_claim_token"}
         )
         if set(payload) != expected:
