@@ -75,6 +75,10 @@ class GestaoClickReader:
     _fixed_filters: Mapping[str, str]
     _transport: TransporteConsulta | None = None
 
+    def new_client(self) -> GestaoClickClient:
+        """Cria cliente compartilhável para aplicar o mesmo orçamento de chamadas."""
+        return GestaoClickClient(self.config, self._contrato, self._transport)
+
     def read_catalog(self, client: GestaoClickClient | None = None) -> dict:
         """Lê o catálogo completo da loja no grão de produto-pai.
 
@@ -86,7 +90,7 @@ class GestaoClickReader:
             raise ContratoInvalido("O contrato aprovado não inclui GET /produtos.")
         if "loja_id" not in endpoint.filtros:
             raise ContratoInvalido("O GET /produtos não documenta o filtro obrigatório de loja.")
-        consulta = client or GestaoClickClient(self.config, self._contrato, self._transport)
+        consulta = client or self.new_client()
         response = consulta.consultar("produtos", {})
         rows = []
         product_ids = set()
@@ -137,7 +141,7 @@ class GestaoClickReader:
             "coverage_confirmed": True,
         }
 
-    def read(self, start: date | str, end: date | str) -> list[dict]:
+    def read(self, start: date | str, end: date | str, client: GestaoClickClient | None = None) -> list[dict]:
         """Consulta vendas GET e normaliza o resultado completo, sem gravar no banco.
 
         A comparação de cada data impede aceitar um filtro temporal ignorado
