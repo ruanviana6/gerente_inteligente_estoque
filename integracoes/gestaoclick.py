@@ -561,9 +561,23 @@ class GestaoClickClient:
                 raise ContratoInvalido("Próxima página inconsistente.")
             parsed = urllib.parse.urlsplit(urllib.parse.urljoin(url, next_url))
             base_parts = urllib.parse.urlsplit(base)
-            if (parsed.scheme != "https" or parsed.netloc != base_parts.netloc or parsed.fragment or
-                    parsed.path != base_parts.path + endpoint.path):
-                raise ContratoInvalido("Próxima página fora do destino autorizado.")
+            # Aceita hosts/aliases oficiais equivalentes (ex.: api.gestaoclick.com vs .com.br,
+            # /api/vendas vs /vendas e http atrás de proxy TLS), mas envia a próxima requisição
+            # sempre para HTTPS no host e path autorizados (nunca envia tokens em HTTP).
+            hosts_ok = {base_parts.netloc}
+            if base_parts.netloc in {"api.gestaoclick.com", "api.gestaoclick.com.br"}:
+                hosts_ok |= {"api.gestaoclick.com", "api.gestaoclick.com.br"}
+            paths_ok = {
+                base_parts.path + endpoint.path,
+                endpoint.path,
+                "/api" + endpoint.path,
+                "/v1" + endpoint.path,
+            }
+            if (parsed.scheme not in {"https", "http"} or parsed.netloc not in hosts_ok or parsed.fragment or
+                    parsed.path.rstrip("/") not in paths_ok):
+                raise ContratoInvalido(
+                    f"Próxima página fora do destino autorizado ({parsed.scheme}:{parsed.netloc}{parsed.path})."
+                )
             try:
                 pairs = urllib.parse.parse_qsl(parsed.query, strict_parsing=True)
                 query = dict(pairs)
@@ -572,7 +586,7 @@ class GestaoClickClient:
             expected = {**filters, "pagina": str(page + 1)}
             if len(query) != len(pairs) or query != expected:
                 raise ContratoInvalido("A paginação alterou os filtros autorizados.")
-            url = urllib.parse.urlunsplit(parsed)
+            url = base + endpoint.path + "?" + urllib.parse.urlencode(expected)
         raise ContratoInvalido("Paginação excedeu o limite; nenhum conjunto parcial foi aceito.")
 
 
