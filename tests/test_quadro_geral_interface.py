@@ -29,7 +29,7 @@ def test_quadro_aparece_sem_selecionar_produto(monkeypatch):
     assert "O que pedir" in textos
     assert "Produtos a repor" in "\n".join(str(m.label) for m in app.metric)
     assert "Por que cada item entrou" in textos or "Nenhum produto precisa de reposição" in textos
-    assert any("Todos os produtos do ciclo" in str(e.label) for e in app.expander)
+    assert any("Completar prazo e unidades por caixa" in str(e.label) for e in app.expander)
 
 
 def test_quadro_ja_mostra_os_itens_sem_nenhuma_confirmacao_e_marca_a_incerteza(monkeypatch):
