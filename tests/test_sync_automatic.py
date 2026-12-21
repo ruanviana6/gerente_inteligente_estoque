@@ -59,9 +59,9 @@ def raw_line(**changes):
 
 def raw_product():
     """Produto fictício com saldo agregado no nível do produto-pai."""
-    return {"id": "produto-1", "codigo_interno": "SKU-1", "nome": "Produto fictício",
+    return {"id": "123", "codigo_interno": "SKU-1", "nome": "Produto fictício",
             "categoria": "Categoria fictícia", "estoque": "12",
-            "variacoes": [{"id": "variacao-1", "codigo": "SKU-V1", "estoque": "12"}]}
+            "variacoes": [{"id": "456", "codigo": "SKU-V1", "estoque": "12"}]}
 
 
 class FakeERP:
@@ -400,7 +400,7 @@ def test_catalogo_completo_atualiza_snapshot_no_mesmo_escopo():
     name, payload = next(call for call in api.calls if call[0] == "sync_job_catalog")
     assert name == "sync_job_catalog"
     assert payload["p_expected_rows"] == 1
-    assert payload["p_rows"][0]["id"] == "produto-1"
+    assert payload["p_rows"][0]["id"] == "123"
     assert payload["p_rows"][0]["codigo_interno"] == "SKU-1"
     assert payload["p_rows"][0]["estoque"] == "12"
 
