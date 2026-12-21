@@ -1,6 +1,7 @@
 """Fluxo de expedição com pedido fictício e transporte local da sessão."""
 
 from types import SimpleNamespace
+
 from streamlit.testing.v1 import AppTest
 
 from web.auth import AccessContext
