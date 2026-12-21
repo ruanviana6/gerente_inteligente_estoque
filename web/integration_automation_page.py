@@ -123,6 +123,7 @@ def automation_controls(servico, loader):
                         "Fim do histórico": status.get("history_end"),
                         "Etapa": etapas.get(status.get("phase"), "Não informada"),
                         "Próxima execução prevista": status.get("next_due"),
+                        "Frequência após a carga histórica": f"A cada {status.get('interval_minutes', 15)} minutos",
                         "Última atualização concluída": status.get("last_success") or "Ainda não registrada",
                         "Código do último erro": status.get("last_error_code"),
                         "Execuções realizadas": status.get("run_count"),
@@ -139,8 +140,7 @@ def automation_controls(servico, loader):
             dates = st.date_input("Histórico inicial da atualização automática",
                                   (hoje_local().date() - timedelta(days=731), hoje_local().date()),
                                   max_value=hoje_local().date())
-            interval = st.selectbox("Intervalo após a carga histórica", (24, 48, 168),
-                                    format_func=lambda hours: f"A cada {hours} horas")
+            st.caption("Frequência automática após a carga histórica: a cada 15 minutos, dentro do horário comercial (08h–18h, Fortaleza). Durante a carga histórica, os blocos continuam espaçados em 60 minutos para controlar o volume.")
             approved = st.checkbox("Conferi uma amostra real, loja, campos e situações; autorizo a atualização automática")
             rotate = st.checkbox("Gerar nova credencial do executor e invalidar a anterior")
             save = st.form_submit_button("Ativar atualização automática")
@@ -158,10 +158,10 @@ def automation_controls(servico, loader):
                     return
                 _, source, store = validated_scope(values, context.profile.organization_id)
                 fingerprint = contract_fingerprint(values)
-                result = _rpc(auth, stamp, "sync_automation_configure", {
+                result = _rpc(auth, stamp, "sync_automation_configure_15m", {
                     "p_source_id": source, "p_store_id": store, "p_contract_hash": fingerprint,
                     "p_history_start": first.isoformat(), "p_history_end": last.isoformat(),
-                    "p_interval_hours": interval, "p_enabled": True, "p_approved": True,
+                    "p_interval_minutes": 15, "p_enabled": True, "p_approved": True,
                     "p_rotate_secret": rotate,
                 })
                 st.success("Autorização salva. O executor agendado precisa estar configurado para iniciar as leituras.")
