@@ -30,7 +30,13 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = executar_sincronizacao(SupabaseAPI(configuration.settings), configuration)
         print(json.dumps(result, ensure_ascii=False))
-        return 1 if result["status"] == "failed" or (result.get("catalog") or {}).get("status") == "failed" or (result.get("open_orders") or {}).get("status") == "failed" else 0
+        catalog_status = (result.get("catalog") or {}).get("status")
+        open_orders_status = (result.get("open_orders") or {}).get("status")
+        return 1 if (
+            result["status"] == "failed"
+            or catalog_status in {"failed", "skipped_budget", "not_configured"}
+            or open_orders_status in {"failed", "skipped_budget"}
+        ) else 0
     except Exception:
         print(json.dumps({"status": "invalid_configuration", "error_code": "SYNC_CONFIGURATION_INVALID"}))
         return 2
