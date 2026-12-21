@@ -304,5 +304,226 @@ grant execute on function public.sync_job_catalog(text,uuid,uuid,uuid,timestampt
 revoke all on function private.catalog_stock_latest(uuid,text) from public,anon,authenticated,service_role;
 grant execute on function private.catalog_stock_latest(uuid,text) to authenticated;
 
+
+create or replace function private.inventory_live_payload(p_org uuid,p_user uuid) returns jsonb
+language plpgsql stable security definer set search_path='' as $
+declare
+  state private.catalog_stock_current_state;
+  products jsonb := '[]'::jsonb;
+  sales jsonb := '[]'::jsonb;
+  snapshots jsonb := '[]'::jsonb;
+  period_start date;
+  period_end date;
+  sales_synced_at timestamptz;
+  coverage boolean := false;
+  unmapped_sales_rows integer := 0;
+  sales_integral boolean := true;
+  snapshot_date date;
+begin
+  if not exists(select 1 from public.app_users where user_id=p_user and organization_id=p_org and active) then
+    raise exception 'Acesso negado.' using errcode='42501';
+  end if;
+
+  select * into state from private.catalog_stock_current_state s
+    where s.organization_id=p_org
+    order by s.snapshot_at desc,s.id desc limit 1;
+  if not found then
+    return jsonb_build_object('products','[]'::jsonb,'sales','[]'::jsonb,'snapshots','[]'::jsonb,
+      'imports','[]'::jsonb,'metadata',jsonb_build_object('month_complete',false,
+      'source','GestãoClick API','live',false,'live_blocked_reason','CATALOG_NOT_CONFIGURED'));
+  end if;
+
+  snapshot_date := (state.snapshot_at at time zone 'America/Fortaleza')::date;
+
+  select min(r.period_start),max(r.period_end),max(r.finished_at),
+         coalesce(bool_and(r.coverage_confirmed),false)
+    into period_start,period_end,sales_synced_at,coverage
+    from public.sync_runs r
+    where r.organization_id=p_org and r.source_id=state.source_id
+      and r.store_id=state.store_id and r.status='completed';
+
+  select count(*) into unmapped_sales_rows
+    from public.sales_lines_current l
+    join public.sales_line_versions v on v.id=l.version_id and v.organization_id=l.organization_id
+    where l.organization_id=p_org and l.source_id=state.source_id and l.store_id=state.store_id
+      and v.payload->>'status'='completed'
+      and not exists(
+        select 1 from private.catalog_stock_current c
+        where c.organization_id=p_org and c.source_id=state.source_id and c.store_id=state.store_id
+          and c.snapshot_id=state.id and c.active and c.product_id=v.payload->>'product_id'
+      );
+
+  select not exists(
+    select 1 from public.sales_lines_current l
+    join public.sales_line_versions v on v.id=l.version_id and v.organization_id=l.organization_id
+    where l.organization_id=p_org and l.source_id=state.source_id and l.store_id=state.store_id
+      and v.payload->>'status'='completed'
+      and (
+        (v.payload->>'quantity')::numeric<>trunc((v.payload->>'quantity')::numeric)
+        or coalesce((v.payload->>'returned_quantity')::numeric,0)
+           <>trunc(coalesce((v.payload->>'returned_quantity')::numeric,0))
+      )
+  ) into sales_integral;
+
+  if not state.mapping_valid or not state.stock_integral or not state.stock_nonnegative then
+    return jsonb_build_object('products','[]'::jsonb,'sales','[]'::jsonb,'snapshots','[]'::jsonb,
+      'imports','[]'::jsonb,'metadata',jsonb_build_object(
+        'month_complete',false,'source','GestãoClick API','live',true,'live_ready',false,
+        'live_blocked_reason',case when not state.mapping_valid then 'PRODUCT_CODE_MAPPING_INVALID'
+          when not state.stock_integral then 'FRACTIONAL_STOCK_UNSUPPORTED'
+          else 'NEGATIVE_STOCK_UNSUPPORTED' end,
+        'snapshot_date',snapshot_date,'created_at',state.snapshot_at,
+        'catalog_updated_at',state.snapshot_at,'sales_synced_at',sales_synced_at,
+        'coverage_confirmed',coverage,'unmapped_sales_rows',unmapped_sales_rows,
+        'sales_precision_valid',sales_integral
+      ));
+  end if;
+
+  select coalesce(jsonb_agg(
+    jsonb_strip_nulls(jsonb_build_object(
+      'codigo',c.codigo_interno,
+      'nome',c.nome,
+      'fornecedor','Não informado',
+      'estoque',c.estoque::bigint,
+      'prazo_entrega_dias',parameters.prazo_entrega_dias,
+      'estoque_seguranca',parameters.estoque_seguranca,
+      'cobertura_alvo_dias',parameters.cobertura_alvo_dias
+    )) order by c.codigo_interno),'[]'::jsonb)
+    into products
+    from private.catalog_stock_current c
+    left join public.product_parameters parameters
+      on parameters.organization_id=p_org and parameters.codigo=c.codigo_interno
+    where c.organization_id=p_org and c.source_id=state.source_id and c.store_id=state.store_id
+      and c.snapshot_id=state.id and c.active;
+
+  if sales_integral then
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'codigo',mapped.codigo,'data',mapped.sale_date,'quantidade',mapped.quantity::bigint
+    ) order by mapped.sale_date,mapped.codigo),'[]'::jsonb)
+      into sales
+      from (
+        select c.codigo_interno as codigo,(v.payload->>'sale_date')::date as sale_date,
+          sum((v.payload->>'quantity')::numeric-
+              coalesce((v.payload->>'returned_quantity')::numeric,0)) as quantity
+        from public.sales_lines_current l
+        join public.sales_line_versions v on v.id=l.version_id and v.organization_id=l.organization_id
+        join private.catalog_stock_current c on c.organization_id=p_org
+          and c.source_id=state.source_id and c.store_id=state.store_id
+          and c.snapshot_id=state.id and c.active
+          and c.product_id=v.payload->>'product_id'
+        where l.organization_id=p_org and l.source_id=state.source_id and l.store_id=state.store_id
+          and v.payload->>'status'='completed'
+        group by c.codigo_interno,(v.payload->>'sale_date')::date
+        having sum((v.payload->>'quantity')::numeric-
+                   coalesce((v.payload->>'returned_quantity')::numeric,0))>0
+      ) mapped;
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'codigo',c.codigo_interno,'data',snapshot_date,'estoque',c.estoque::bigint
+  ) order by c.codigo_interno),'[]'::jsonb)
+    into snapshots
+    from private.catalog_stock_current c
+    where c.organization_id=p_org and c.source_id=state.source_id and c.store_id=state.store_id
+      and c.snapshot_id=state.id and c.active;
+
+  return jsonb_build_object(
+    'products',products,'sales',sales,'snapshots',snapshots,'imports','[]'::jsonb,
+    'metadata',jsonb_build_object(
+      'batch_id',null,'snapshot_date',snapshot_date,'period_start',period_start,
+      'period_end',period_end,'created_at',state.snapshot_at,'source','GestãoClick API',
+      'month_complete',false,'live',true,'live_ready',true,
+      'catalog_updated_at',state.snapshot_at,'sales_synced_at',sales_synced_at,
+      'coverage_confirmed',coverage,'unmapped_sales_rows',unmapped_sales_rows,
+      'sales_precision_valid',sales_integral,
+      'demand_ready',sales_integral and coverage and unmapped_sales_rows=0,
+      'catalog_mapping_valid',state.mapping_valid,
+      'catalog_missing_variation_ids',state.missing_variation_ids,
+      'catalog_missing_variation_codes',state.missing_variation_codes
+    )
+  );
+end $;
+
+revoke all on function private.inventory_live_payload(uuid,uuid) from public,anon,authenticated,service_role;
+
+create or replace function private.inventory_payload(p_org uuid,p_user uuid,p_month date default null) returns jsonb
+language plpgsql stable security definer set search_path='' as $
+declare
+  batch public.inventory_imports;
+  products jsonb;
+  sales jsonb;
+  snapshots jsonb;
+  imports jsonb;
+  month_end date;
+  live_state boolean;
+begin
+  if not exists(select 1 from public.app_users where user_id=p_user and organization_id=p_org and active) then
+    raise exception 'Acesso negado.' using errcode='42501';
+  end if;
+
+  if p_month is null then
+    select exists(select 1 from private.catalog_stock_current_state s
+      where s.organization_id=p_org) into live_state;
+    if live_state then
+      return private.inventory_live_payload(p_org,p_user);
+    end if;
+    select b.* into batch from public.inventory_imports b
+      join public.inventory_current c on c.batch_id=b.id and c.organization_id=b.organization_id
+      where b.organization_id=p_org;
+  else
+    if p_month <> date_trunc('month',p_month)::date
+       or p_month >= date_trunc('month',now() at time zone 'America/Fortaleza')::date then
+      raise exception 'Informe o primeiro dia de um mês encerrado.' using errcode='22023';
+    end if;
+    month_end := (p_month + interval '1 month - 1 day')::date;
+    select b.* into batch from public.inventory_imports b
+      where b.organization_id=p_org and b.snapshot_date=month_end
+        and b.period_start<=p_month and b.period_end>=month_end
+      order by b.ingestion_order desc limit 1;
+  end if;
+
+  if batch.id is null then
+    return jsonb_build_object('products','[]'::jsonb,'sales','[]'::jsonb,'snapshots','[]'::jsonb,
+      'imports','[]'::jsonb,'metadata',jsonb_build_object('month_complete',false,'source','CSV completo'));
+  end if;
+
+  select coalesce(jsonb_agg((to_jsonb(p)-'organization_id'-'batch_id') ||
+    case when p_month is null and parameters.codigo is not null then jsonb_build_object(
+      'prazo_entrega_dias',parameters.prazo_entrega_dias,'estoque_seguranca',parameters.estoque_seguranca,
+      'cobertura_alvo_dias',parameters.cobertura_alvo_dias) else '{}'::jsonb end ||
+    case when private.user_has_permission(p_user,'finance.view') then jsonb_build_object('custo_unitario',c.custo_unitario) else '{}'::jsonb end
+    order by p.codigo),'[]'::jsonb) into products
+    from public.inventory_products p
+    left join public.inventory_costs c on c.organization_id=p.organization_id and c.batch_id=p.batch_id and c.codigo=p.codigo
+    left join public.product_parameters parameters on parameters.organization_id=p.organization_id and parameters.codigo=p.codigo
+    where p.organization_id=p_org and p.batch_id=batch.id;
+
+  select coalesce(jsonb_agg(jsonb_build_object('codigo',s.codigo,'data',s.data,'quantidade',s.quantidade)
+    order by s.data,s.codigo),'[]'::jsonb)
+    into sales from public.inventory_sales s where s.organization_id=p_org and s.batch_id=batch.id;
+
+  select coalesce(jsonb_agg(jsonb_build_object('codigo',s.codigo,'data',s.data,'estoque',s.estoque)
+    order by s.data,s.codigo),'[]'::jsonb)
+    into snapshots from (
+      select distinct on (v.codigo,v.data) v.codigo,v.data,v.estoque
+      from public.inventory_snapshot_versions v
+      join public.inventory_imports b on b.organization_id=v.organization_id and b.id=v.batch_id
+      where v.organization_id=p_org and v.data<=batch.snapshot_date
+        and b.ingestion_order<=batch.ingestion_order
+        and exists(select 1 from public.inventory_products p
+          where p.organization_id=p_org and p.batch_id=batch.id and p.codigo=v.codigo)
+      order by v.codigo,v.data,b.ingestion_order desc
+    ) s;
+
+  select coalesce(jsonb_agg(jsonb_build_object('id',b.id,'snapshot_date',b.snapshot_date,
+    'period_start',b.period_start,'period_end',b.period_end,'created_at',b.created_at,'source',b.source)
+    order by b.created_at desc),'[]'::jsonb)
+    into imports from public.inventory_imports b where b.organization_id=p_org;
+
+  return jsonb_build_object('products',products,'sales',sales,'snapshots',snapshots,'imports',imports,
+    'metadata',jsonb_build_object('batch_id',batch.id,'snapshot_date',batch.snapshot_date,
+      'period_start',batch.period_start,'period_end',batch.period_end,'created_at',batch.created_at,
+      'source',batch.source,'month_complete',p_month is not null));
+end $;
 notify pgrst,'reload schema';
 commit;
