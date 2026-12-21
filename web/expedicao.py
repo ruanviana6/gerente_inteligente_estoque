@@ -251,12 +251,13 @@ def expedicao(servico, contexto):
 
     st.caption("Atraso contado a partir do 2º dia útil após a data do pedido (seg–sex, Fortaleza).")
     # Cabeçalho tabular limpo
-    h1, h2, h3, h4, h5 = st.columns([1.2, 1.0, 1.1, 1.4, 1.6], gap="small")
+    h1, h2, h3, h4, h5, h6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small")
     h1.caption("PEDIDO")
-    h2.caption("DATA")
-    h3.caption("SEPARAÇÃO")
-    h4.caption("FORMA DE ENVIO")
-    h5.caption("AÇÃO")
+    h2.caption("CLIENTE E DESTINO")
+    h3.caption("ITENS")
+    h4.caption("SEPARAÇÃO")
+    h5.caption("PRAZO / SAÍDA")
+    h6.caption("AÇÃO")
 
     for linha in linhas:
         fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
@@ -267,38 +268,51 @@ def expedicao(servico, contexto):
         aberto = bool(st.session_state.get(chave_aberto, False))
         args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
 
+        cliente_lbl = linha.get("cliente") or f"Loja {loja}"
+        destino_lbl = linha.get("destino") or f"Pedido {linha['data_pedido']}"
+        itens_qtd = linha.get("itens_qtd")
+        skus_qtd = linha.get("skus_qtd")
+        prazo_lbl = str(linha.get("prazo_data") or linha["data_pedido"])
         with surface(f"{chave}_row"):
-            c1, c2, c3, c4, c5 = st.columns([1.2, 1.0, 1.1, 1.4, 1.6], gap="small", vertical_alignment="center")
+            c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small", vertical_alignment="center")
             with c1:
                 st.markdown(f"**#{pedido}**")
-                st.caption(f"Loja {loja}")
             with c2:
-                st.write(str(linha["data_pedido"]))
-                if atrasado:
-                    status_badge("Atrasado", tone="danger")
+                st.markdown(f"**{cliente_lbl}**")
+                st.caption(destino_lbl)
             with c3:
+                if itens_qtd is not None and float(itens_qtd) > 0:
+                    st.write(f"{int(round(float(itens_qtd)))} un.")
+                    if skus_qtd:
+                        st.caption(f"{int(skus_qtd)} SKUs")
+                else:
+                    st.caption("Conferir")
+            with c4:
                 status_badge(
-                    "Separação registrada" if separado else "A separar",
+                    "Separação pronta" if separado else "A separar",
                     tone="success" if separado else "warning",
                 )
-            with c4:
+            with c5:
+                st.write(prazo_lbl)
+                if atrasado:
+                    status_badge("Atrasado", tone="danger")
+            with c6:
                 envio = st.selectbox(
                     "Envio",
                     ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
                     index=None,
-                    placeholder="Selecionar envio…",
+                    placeholder="Envio…",
                     label_visibility="collapsed",
                     key=f"{chave}_envio",
                 )
-            with c5:
-                with st.container(horizontal=True, gap="small"):
-                    if st.button(
-                        "Fechar itens" if aberto else "Conferir",
-                        key=f"{chave}_toggle_itens",
-                        type="secondary",
-                    ):
-                        st.session_state[chave_aberto] = not aberto
-                        st.rerun()
+                if st.button(
+                    "Fechar" if aberto else "Conferir / Despachar",
+                    key=f"{chave}_toggle_itens",
+                    type="primary" if separado else "secondary",
+                    width="stretch",
+                ):
+                    st.session_state[chave_aberto] = not aberto
+                    st.rerun()
 
             if aberto:
                 st.divider()
