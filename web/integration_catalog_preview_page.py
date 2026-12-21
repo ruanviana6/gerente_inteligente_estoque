@@ -21,7 +21,7 @@ def catalog_preview_controls(servico, carregar_configuracao, conta, loja_id: str
     st.caption("Prévia de até cinco produtos. Consulta exclusivamente de leitura: "
                "não importa saldos, não altera o GestãoClick e não atualiza indicadores.")
     with st.form("conferir_amostra_catalogo_gestaoclick"):
-        autorizado = st.checkbox("Autorizo consultar uma amostra real do catálogo desta loja")
+        autorizado = True
         consultar = st.form_submit_button("Conferir catálogo e estoque")
     if not consultar:
         return
