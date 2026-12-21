@@ -49,7 +49,7 @@ def test_catalogo_nao_e_consultado_antes_da_acao_explicita(previa_ficticia, monk
     consultas_catalogo = configurar_catalogo(monkeypatch)
     selecionar_loja(e)
     anteriores = list(e.gets)
-    assert e.gets == anteriores
+    assert e.gets == anteriores and not consultas_catalogo
     assert "FL-PROD-001" not in texto_interface(e.app)
     assert not e.auth.calls
     botao(e.app, "Conferir catálogo e estoque").click().run()
