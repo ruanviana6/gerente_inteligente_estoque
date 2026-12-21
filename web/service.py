@@ -126,7 +126,9 @@ class Service:
 
     @_operation
     def dashboard(self):
-        """Consulta apenas o resumo pronto, com autorização antes e depois."""
+        """Usa o resumo publicado ou calcula automaticamente a partir da fonte ERP atual."""
+        from web.dashboard import preparar_resumo
+
         result, original = self.auth.rpc_with_context("dashboard_operacional", {}, "dashboard.view")
         atual = self.auth.require("dashboard.view")
         self._same_identity(original, atual)
@@ -134,6 +136,18 @@ class Service:
             raise AuthorizationError("As permissões mudaram durante a consulta do resumo.")
         if not isinstance(result, dict):
             raise ValueError("Resumo indisponível.")
+        if original.profile.role == "Master":
+            data = self.load_inventory("dashboard.view")
+            metadata = data.get("metadata", {})
+            if metadata.get("live"):
+                result = {**result, "metadata": metadata, "live": True}
+                if not metadata.get("live_ready"):
+                    result.update({"summary": None, "products_repor": 0, "stale": True, "priorities": []})
+                    return result
+                rules = self.replenishment_rules(metadata["snapshot_date"])
+                summary = preparar_resumo(data, rules)
+                result.update({"summary": summary, "products_repor": summary.get("products_repor", 0),
+                               "stale": False, "priorities": []})
         return result
 
     @_operation
@@ -144,10 +158,20 @@ class Service:
         original = self.auth.require("dashboard.view")
         if original.profile.role != "Master":
             raise AuthorizationError("Somente o Master pode publicar os resumos.")
+        data = self.load_inventory("dashboard.view")
+        metadata = data.get("metadata", {})
+        if metadata.get("live"):
+            if not metadata.get("live_ready"):
+                raise ValueError("A fonte GestãoClick ainda não está apta para atualizar os indicadores.")
+            rules = self.replenishment_rules(metadata["snapshot_date"])
+            summary = preparar_resumo(data, rules)
+            self._same_identity(original, self.auth.require("dashboard.view"))
+            return {"status": "refreshed", "live": True, "summary": summary,
+                    "catalog_updated_at": metadata.get("catalog_updated_at"),
+                    "sales_synced_at": metadata.get("sales_synced_at")}
         source = self.auth.rpc("dashboard_source", {}, "dashboard.view")
         if not source.get("batch_id"):
             raise ValueError("Importe uma base antes de preparar o resumo.")
-        data = self.load_inventory("dashboard.view")
         rules = self.replenishment_rules(data["metadata"]["snapshot_date"])
         summary = preparar_resumo(data, rules)
         self._same_identity(original, self.auth.require("dashboard.view"))
