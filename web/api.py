@@ -259,7 +259,7 @@ class SupabaseAPI:
             if (not isinstance(payload["p_snapshot_at"], str) or not 20 <= len(payload["p_snapshot_at"]) <= 40
                     or type(payload["p_expected_rows"]) is not int or not 1 <= payload["p_expected_rows"] <= 10000
                     or not isinstance(payload["p_expected_stock"], str)
-                    or not re.fullmatch(r"-?\\d+(?:\\.\\d+)?", payload["p_expected_stock"])
+                    or not re.fullmatch(r"-?\d+(?:\.\d+)?", payload["p_expected_stock"])
                     or not isinstance(payload["p_rows"], list)):
                 raise AppError("Fotografia de catálogo inválida.")
         try:
