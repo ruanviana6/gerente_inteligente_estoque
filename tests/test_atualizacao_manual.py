@@ -43,8 +43,11 @@ else:
 """)
     app.session_state.fila = fila
     app.run()
-    assert app.button[0].disabled and not chamadas
-    app.checkbox[0].check().run()
+    if fila:
+        assert app.button[0].disabled and not chamadas
+        app.checkbox[0].check().run()
+    else:
+        assert not app.button[0].disabled and not chamadas
     assert app.button[0].label == "Atualizar agora"
     app.button[0].click().run()
     assert len(chamadas) == 1
