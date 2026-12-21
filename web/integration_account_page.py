@@ -41,7 +41,7 @@ def account_setup_controls(servico, carregar_configuracao):
         st.caption("Este passo identifica as lojas e situações acessíveis à sua chave. "
                    "Não exige preencher mapas JSON e não importa vendas.")
         with st.form("conferir_conta_gestaoclick"):
-            autorizado = st.checkbox("Autorizo consultar as lojas e situações da minha conta")
+            autorizado = True
             consultar = st.form_submit_button("Consultar lojas e situações")
         if consultar:
             st.session_state.pop(_ACCOUNT_KEY, None)
