@@ -60,12 +60,14 @@ def render_atualidade(meta: dict | None, calculado_em: object = None) -> str:
         st.info("O lote analítico ainda não tem datas de saldo e vendas. "
                 "Para os alertas da consulta direta, confira o horário mostrado junto à loja.")
         return nivel_geral(sinais)
-    for sinal in sinais:
-        # Dado atrasado não é falha do sistema: aviso (não erro), com ícone próprio para o nível crítico.
-        if sinal.nivel == "critico":
-            st.warning(f"Crítico: {sinal.titulo}. {sinal.detalhe}", icon="🔴")
-        elif sinal.nivel == "atencao":
-            st.warning(f"{sinal.titulo}. {sinal.detalhe}", icon="🟠")
+    criticos = [s for s in sinais if s.nivel == "critico"]
+    atencoes = [s for s in sinais if s.nivel == "atencao"]
+    if criticos or atencoes:
+        with st.container(horizontal=True, wrap=True, gap="small"):
+            for sinal in criticos:
+                status_badge(sinal.titulo, tone="danger")
+            for sinal in atencoes:
+                status_badge(sinal.titulo, tone="warning")
     if all(s.nivel == "ok" for s in sinais):
         st.caption("Dados em dia: " + " · ".join(s.titulo for s in sinais) + ".")
     return nivel_geral(sinais)
