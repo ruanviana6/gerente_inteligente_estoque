@@ -60,7 +60,7 @@ def test_catalogo_nao_e_consultado_antes_da_acao_explicita(previa_ficticia, monk
 
 def test_catalogo_e_estoque_da_loja_nao_alteram_indicadores(previa_ficticia, monkeypatch):
     e = previa_ficticia
-    configurar_catalogo(monkeypatch)
+    consultas_catalogo = configurar_catalogo(monkeypatch)
     selecionar_loja(e)
     botao(e.app, "Conferir catálogo e estoque").click().run()
     assert not e.app.exception
