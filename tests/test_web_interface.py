@@ -4,6 +4,7 @@ A fábrica é injetada no processo de teste, nunca por flag, URL ou segredo da
 aplicação. Os testes não consultam o Supabase nem disponibilizam login alternativo.
 """
 from contextlib import nullcontext
+from copy import deepcopy
 from uuid import UUID
 
 import pandas as pd
@@ -91,7 +92,9 @@ class ServicoFicticio:
         if self.falhar_dados:
             raise ServiceUnavailable("DETALHE_INTERNO_FICTICIO")
         # O serviço real já remove custos; este fake testa também a defesa na UI.
-        return {**self.dados, "_access_context": self.context()}
+        dados = {key: value.copy(deep=True) if isinstance(value, pd.DataFrame) else deepcopy(value)
+                 for key, value in self.dados.items()}
+        return {**dados, "_access_context": self.context()}
 
     def dashboard(self):
         """Entrega a cópia compacta do cenário, sem consultar o histórico na tela."""
@@ -101,7 +104,9 @@ class ServicoFicticio:
         if self.falhar_dados:
             raise ServiceUnavailable("DETALHE_INTERNO_FICTICIO")
         if not hasattr(self, "_resumo"):
-            self._resumo = preparar_resumo(self.dados, {"configuration": {}, "rules": []})
+            dados = {key: value.copy(deep=True) if isinstance(value, pd.DataFrame) else deepcopy(value)
+                     for key, value in self.dados.items()}
+            self._resumo = preparar_resumo(dados, {"configuration": {}, "rules": []})
         resumo = dict(self._resumo)
         if "finance.view" not in self.permissoes:
             resumo.pop("finance", None)
