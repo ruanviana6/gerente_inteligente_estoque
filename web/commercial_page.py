@@ -77,9 +77,88 @@ def _armazenamento(servico, contexto) -> None:
                 st.json(modelo["evaluation"])
 
 
+
+def _bloco_abc_e_previsao(contexto) -> None:
+    """Exibe Curva ABC e Previsão de Demanda (30d) a partir do último lote já carregado na sessão."""
+    from web.theme import status_badge, surface
+
+    # Busca dados de fotografia real já presentes na sessão (zero nova consulta ERP)
+    foto = None
+    for k, v in st.session_state.items():
+        if isinstance(v, dict) and "rows" in v and isinstance(v.get("rows"), list) and v["rows"]:
+            foto = v
+            break
+    vendas_diretas = None
+    for k, v in st.session_state.items():
+        if k.startswith("estoque_direto_") and isinstance(v, list) and v:
+            vendas_diretas = v
+            break
+
+    col_abc, col_prev = st.columns([1.05, 1.35], gap="small")
+    with col_abc:
+        with surface("comercial_curva_abc"):
+            h1, h2 = st.columns([2, 1])
+            h1.markdown("**Curva ABC & Giro de Estoque**")
+            h2.caption("Última consulta")
+            if vendas_diretas:
+                df_v = pd.DataFrame(vendas_diretas)
+                if "Vendas brutas (UN)" in df_v.columns and "Produto" in df_v.columns:
+                    df_v["vol"] = pd.to_numeric(df_v["Vendas brutas (UN)"], errors="coerce").fillna(0.0)
+                    df_v = df_v[df_v["vol"] > 0].sort_values("vol", ascending=False).copy()
+                else:
+                    df_v = pd.DataFrame()
+                if not df_v.empty:
+                    total = df_v["vol"].sum()
+                    df_v["acum"] = df_v["vol"].cumsum() / total
+                    df_v["classe"] = df_v["acum"].apply(lambda x: "A" if x <= 0.80 else ("B" if x <= 0.95 else "C"))
+                    cont = df_v.groupby("classe")["vol"].sum()
+                    resumo_abc = pd.DataFrame({
+                        "Classe": ["Classe A (Alto giro)", "Classe B (Giro médio)", "Classe C (Baixo giro)"],
+                        "Unidades": [int(cont.get("A", 0)), int(cont.get("B", 0)), int(cont.get("C", 0))],
+                        "Participação": [
+                            f"{(cont.get('A', 0) / total) * 100:.0f}%",
+                            f"{(cont.get('B', 0) / total) * 100:.0f}%",
+                            f"{(cont.get('C', 0) / total) * 100:.0f}%",
+                        ],
+                    })
+                    tabela_legivel(resumo_abc, hide_index=True, width="stretch")
+                else:
+                    status_badge("Aguardando volume de vendas", tone="neutral")
+                    st.caption("Clique em Atualizar agora na Visão Geral ou Reposição Inteligente para calcular a Curva ABC com vendas reais.")
+            else:
+                status_badge("Sem série de vendas na sessão", tone="neutral")
+                st.caption("Abra Visão Geral → Atualizar agora (ou Reposição Inteligente) para popular a Curva ABC com seus produtos reais.")
+
+    with col_prev:
+        with surface("comercial_previsao_30d"):
+            p1, p2 = st.columns([2.2, 1])
+            p1.markdown("**Previsão de Demanda (Próximos 30 dias)**")
+            if vendas_diretas:
+                df_v = pd.DataFrame(vendas_diretas)
+                vol_7d = pd.to_numeric(df_v.get("Vendas brutas (UN)", pd.Series(dtype=float)), errors="coerce").fillna(0.0).sum()
+                media_dia = vol_7d / 7.0 if vol_7d > 0 else 0.0
+                if media_dia > 0:
+                    proj_30 = round(media_dia * 30)
+                    p2.markdown(f"**{proj_30:,} un.**".replace(",", "."))
+                    serie = pd.DataFrame({
+                        "Dia": [f"D{i}" for i in range(1, 31)],
+                        "Demanda acumulada": [round(media_dia * i) for i in range(1, 31)],
+                    }).set_index("Dia")
+                    st.line_chart(serie, color="#B84B24", height=180)
+                    st.caption(f"Projeção linear com base na média diária recente ({media_dia:.1f} un./dia).")
+                else:
+                    p2.caption("—")
+                    st.caption("Sem vendas válidas no período para projetar os próximos 30 dias.")
+            else:
+                p2.caption("—")
+                st.caption("A projeção de 30 dias aparece automaticamente assim que o último período de vendas é carregado.")
+
+
 def comercial(servico, contexto) -> None:
     """Reúne visões comerciais e mantém a análise de vendas existente acessível."""
-    page_header("Inteligência Comercial", "Veja onde os pedidos cresceram ou caíram e quais produtos os clientes compram juntos.")
+    page_header("Inteligência Comercial", "Giro de estoque, Curva ABC e Previsão de Demanda")
+    _bloco_abc_e_previsao(contexto)
+    st.markdown("### Desempenho por cliente, cidade e produtos juntos")
     visoes = []
     if contexto.can("commercial.view"):
         visoes.extend(["Clientes", "Cidades", "Produtos Juntos"])
