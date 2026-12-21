@@ -9,7 +9,7 @@ import pytest
 
 from integracoes.gestaoclick import RespostaGestaoClick
 from scripts.run_sync import main
-from sincronizacao.automatic import executar_sincronizacao, validar_configuracao
+from sincronizacao.automatic import agregar_pedidos_abertos, executar_sincronizacao, validar_configuracao
 from web.api import HTTPResponse, SupabaseAPI
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.settings import PROJECT_URL, Settings
@@ -499,3 +499,24 @@ def test_cli_retorna_falha_quando_pedidos_abertos_falham(monkeypatch, capsys):
         with patch("scripts.run_sync.executar_sincronizacao", return_value=result):
             assert main(["--run"]) == 1
     assert json.loads(capsys.readouterr().out) == result
+
+
+def test_agrega_pedidos_abertos_sem_somar_unidades_nao_unitarias():
+    rows = [
+        {"product_id": "100", "status": "separating", "sale_date": "2026-12-20",
+         "quantity": "3", "returned_quantity": "1", "sigla_unidade": "UN"},
+        {"product_id": "100", "status": "separating", "sale_date": "2026-12-19",
+         "quantity": "2", "returned_quantity": "0", "sigla_unidade": "un"},
+        {"product_id": "100", "status": "potential", "sale_date": "2026-12-20",
+         "quantity": "5", "returned_quantity": "0", "sigla_unidade": "KG"},
+        {"product_id": "200", "status": "potential", "sale_date": "2026-12-20",
+         "quantity": "2", "returned_quantity": "0", "sigla_unidade": "UN"},
+        {"product_id": "300", "status": "completed", "sale_date": "2026-12-20",
+         "quantity": "9", "returned_quantity": "0", "sigla_unidade": "UN"},
+        {"product_id": "400", "status": "separating", "sale_date": "2026-12-10",
+         "quantity": "7", "returned_quantity": "0", "sigla_unidade": "UN"},
+    ]
+    assert agregar_pedidos_abertos(rows, "2026-11-21", "2026-12-20") == [
+        {"id": "100", "separacao": "4", "andamento": None},
+        {"id": "200", "separacao": "0", "andamento": "2"},
+    ]
