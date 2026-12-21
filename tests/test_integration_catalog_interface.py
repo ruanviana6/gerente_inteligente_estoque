@@ -3,7 +3,7 @@
 import json
 from urllib.parse import urlsplit
 
-from test_integration_interface import botao, checkbox, texto_interface
+from test_integration_interface import botao, texto_interface
 from test_integration_native_preview_interface import (
     previa_ficticia as previa_ficticia,
 )
@@ -41,16 +41,17 @@ def configurar_catalogo(monkeypatch):
     monkeypatch.setattr("integracoes.gestaoclick.TransporteHTTPS.get", get)
 
 
-def test_navegacao_sem_consentimento_nao_consulta_produtos(previa_ficticia, monkeypatch):
+def test_catalogo_nao_e_consultado_antes_da_acao_explicita(previa_ficticia, monkeypatch):
     e = previa_ficticia
     configurar_catalogo(monkeypatch)
     selecionar_loja(e)
     anteriores = list(e.gets)
+    assert e.gets == anteriores
+    assert "FL-PROD-001" not in texto_interface(e.app)
+    assert not e.auth.calls
     botao(e.app, "Conferir catálogo e estoque").click().run()
     assert not e.app.exception
-    assert e.gets == anteriores
-    assert any("Autorize a leitura do catálogo" in str(x.value) for x in e.app.warning)
-    assert "FL-PROD-001" not in texto_interface(e.app)
+    assert any(urlsplit(url).path == "/produtos" for url in e.gets[len(anteriores):])
     assert not e.auth.calls
 
 
@@ -58,7 +59,6 @@ def test_catalogo_e_estoque_da_loja_nao_alteram_indicadores(previa_ficticia, mon
     e = previa_ficticia
     configurar_catalogo(monkeypatch)
     selecionar_loja(e)
-    checkbox(e.app, "Autorizo consultar uma amostra real do catálogo desta loja").check()
     botao(e.app, "Conferir catálogo e estoque").click().run()
     assert not e.app.exception
     assert any("Catálogo consultado" in str(x.value) for x in e.app.success)
