@@ -59,10 +59,7 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
         if stamp != access_stamp(auth.require("inventory.view"), auth.generation):
             raise AuthorizationError("A autorização mudou durante a consulta.")
 
-    escopo = {"p_source_id": fonte, "p_store_id": loja}
-    st.subheader("Pedidos que ainda podem sair")
-    st.caption(f"Loja {loja} · Em separação mostra unidades aguardando saída. Em andamento mostra unidades que ainda podem seguir para separação.")
-    if st.button("Atualizar últimos 7 dias no GestãoClick", key=f"pedidos_abertos_{fonte}_{loja}"):
+    def atualizar_manual():
         try:
             conferir()
             momento = datetime.now(timezone.utc)
@@ -74,18 +71,48 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
             produtos = quantidades_abertas(consulta.documentos, conta.situacoes)
             validar_conta(auth, conta)
             conferir()
-            auth.rpc("pedidos_abertos_salvar", {**escopo, "p_inicio": inicio.isoformat(), "p_fim": fim.isoformat(),
-                     "p_consultado_em": momento.isoformat(), "p_produtos": produtos}, "inventory.view")
+            auth.rpc("pedidos_abertos_salvar", {
+                "p_source_id": fonte, "p_store_id": loja,
+                "p_inicio": inicio.isoformat(), "p_fim": fim.isoformat(),
+                "p_consultado_em": momento.isoformat(), "p_produtos": produtos,
+            }, "inventory.view")
+            return True
         except (AuthenticationError, AuthorizationError):
             raise
         except (GestaoClickError, AppError) as erro:
             st.warning(f"Consulta não atualizada. {erro}")
+            return False
+
+    escopo = {"p_source_id": fonte, "p_store_id": loja}
+    st.subheader("Pedidos que ainda podem sair")
+    st.caption(f"Loja {loja} · Em separação mostra unidades aguardando saída. Em andamento mostra unidades que ainda podem seguir para separação.")
+
     salvo = auth.rpc("pedidos_abertos_ler", escopo, "inventory.view")
     conferir()
     if not salvo:
-        st.info("A consulta anterior agrupava situações. Atualize os últimos 7 dias para ver as duas quantidades por produto.")
-        return
+        st.info("A sincronização automática ainda não publicou o quadro de pedidos.")
+        if st.button("Consultar últimos 7 dias no GestãoClick", key=f"pedidos_abertos_{fonte}_{loja}"):
+            if atualizar_manual():
+                salvo = auth.rpc("pedidos_abertos_ler", escopo, "inventory.view")
+                conferir()
+        if not salvo:
+            return
+
     hora = datetime.fromisoformat(salvo["consultado_em"]).astimezone(ZoneInfo("America/Fortaleza"))
+    consultado_em = datetime.fromisoformat(salvo["consultado_em"])
+    automatic = salvo.get("automatic") is True
+    stale = datetime.now(timezone.utc) - consultado_em.astimezone(timezone.utc) > timedelta(minutes=30)
+    if automatic and not stale:
+        st.caption("Quadro atualizado automaticamente a partir das vendas consolidadas no Supabase.")
+    else:
+        if automatic and stale:
+            st.warning("A atualização automática dos pedidos está atrasada. Confira o agendador.")
+        if st.button("Atualizar últimos 7 dias no GestãoClick", key=f"pedidos_abertos_{fonte}_{loja}"):
+            if atualizar_manual():
+                salvo = auth.rpc("pedidos_abertos_ler", escopo, "inventory.view")
+                conferir()
+                hora = datetime.fromisoformat(salvo["consultado_em"]).astimezone(ZoneInfo("America/Fortaleza"))
+
     inicio, fim = (date.fromisoformat(salvo[c]) for c in ("inicio", "fim"))
     st.caption(f"Pedidos datados de {inicio:%d/%m/%Y} a {fim:%d/%m/%Y} · Situação consultada em {hora:%d/%m/%Y às %H:%M} (Fortaleza).")
     separacao, andamento = st.columns(2)
