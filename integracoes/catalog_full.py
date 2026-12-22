@@ -236,7 +236,7 @@ def consultar_catalogo_automatico(
                 raise GestaoClickError("O GestãoClick limitou as consultas. Retome depois.")
             raise GestaoClickError("A API recusou uma página do catálogo; nenhum lote foi preparado.")
         payload = parse_json_seguro(response.body)
-        lote, recebidos, _ = _projetar(payload, pagina=pagina, max_exibidos=LIMITE_PAGINA)
+        lote, recebidos, _ = _projetar(payload, pagina=pagina, max_exibidos=LIMITE_PAGINA, max_variacoes=10000)
         total, limite, paginas = _conferir_meta(
             payload.get("meta"), pagina=pagina, recebidos=recebidos,
             max_itens=MAX_ITENS_CATALOGO_AUTO, max_paginas=MAX_PAGINAS_CATALOGO_AUTO,
