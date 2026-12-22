@@ -17,7 +17,7 @@ from web.errors import (
     RateLimited,
     ServiceUnavailable,
 )
-from web.settings import Settings, _valid_key
+from web.settings import Settings, _jwt_role, _valid_key
 
 MAX_RESPONSE_BYTES = 50 * 1024 * 1024
 
@@ -114,7 +114,12 @@ class SupabaseAPI:
         if key is None or (administrative and not _valid_key(key, administrative=True)):
             raise ConfigurationError("A criação de contas exige a configuração administrativa protegida.")
         headers = {"apikey": key, "Content-Type": "application/json", "Accept": "application/json"}
-        bearer = key if administrative else access_token
+        # Chaves legadas anon são JWTs: PostgREST precisa recebê-las também
+        # em Authorization para selecionar o papel anon. Chaves sb_publishable
+        # não são JWTs e devem permanecer exclusivamente no header apikey.
+        bearer = key if administrative else (
+            access_token if access_token is not None else key if _jwt_role(key) == "anon" else None
+        )
         if bearer:
             if not isinstance(bearer, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,16384}", bearer):
                 raise AuthenticationError("Sessão inválida. Entre novamente.")
