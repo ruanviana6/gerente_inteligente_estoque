@@ -291,7 +291,7 @@ def test_sync_job_catalog_usa_rpc_restrita_e_valida_lote_antes_da_rede():
         }],
     }
     assert api.sync_job_rpc("sync_job_catalog", payload) == {"status": "updated"}
-    assert calls[0][0].endswith("/rest/v1/rpc/sync_job_catalog")
+    assert calls[0][1].endswith("/rest/v1/rpc/sync_job_catalog")
     assert calls[0][2]["apikey"] == "sb_publishable_ficticio"
     assert "Authorization" not in calls[0][2]
 
