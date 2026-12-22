@@ -267,11 +267,11 @@ class SupabaseAPI:
                            for key in ("p_run_id", "p_run_claim_token"))
                     or not isinstance(payload["p_snapshot_at"], str)
                     or len(payload["p_snapshot_at"]) > 40
-                    or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|\\+00:00)", payload["p_snapshot_at"])
+                    or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)", payload["p_snapshot_at"])
                     or type(payload["p_expected_rows"]) is not int
                     or not 1 <= payload["p_expected_rows"] <= 1000
                     or not isinstance(payload["p_expected_stock"], str)
-                    or not re.fullmatch(r"-?[0-9]{1,13}(?:\\.[0-9]{1,6})?", payload["p_expected_stock"])
+                    or not re.fullmatch(r"-?[0-9]{1,13}(?:\.[0-9]{1,6})?", payload["p_expected_stock"])
                     or not isinstance(payload["p_rows"], list)
                     or len(payload["p_rows"]) != payload["p_expected_rows"]):
                 raise AppError("Lote de catálogo inválido para sincronização agendada.")
