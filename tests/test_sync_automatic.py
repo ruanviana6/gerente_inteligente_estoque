@@ -62,7 +62,7 @@ class FakeERP:
         self.rows = [raw_line()] if rows is None else rows
         self.products = [{
             "id": "1001", "codigo_interno": "SKU-ESTOQUE-1",
-            "nome": "Produto fictício", "estoque": 12,
+            "nome": "Produto fictício", "categoria": "Categoria fictícia", "estoque": 12,
             "variacoes": [{"id": "2001", "codigo": "SKU-ESTOQUE-1",
                            "estoque": 12, "variacao_api_id": ""}],
         }]
@@ -186,6 +186,29 @@ def test_job_completo_reconcilia_reautoriza_e_preserva_cobertura_humana():
     assert catalog_call["p_rows"][0]["id"] == "1001"
     assert catalog_call["p_rows"][0]["estoque"] == "12"
     assert config.settings.service_role_key is config.settings.backend_secret is None
+
+
+
+def test_catalogo_sem_saldo_nao_e_promovido_nem_finaliza_job():
+    """Um catálogo sem estoque não pode substituir a fotografia válida atual."""
+    config, api, erp = setup_job()
+    erp.products[0]["estoque"] = None
+    assert executar_sincronizacao(api, config)["status"] == "failed"
+    assert [urlsplit(url).path for url, _ in erp.calls] == ["/vendas", "/produtos"]
+    assert not any(name == "sync_job_catalog" for name, _ in api.calls)
+    assert actions(api)[-1] == "fail"
+    assert "finish" not in actions(api)
+
+
+def test_falha_na_consulta_de_produtos_preserva_vendas_consolidadas():
+    """Falha de permissão no catálogo não desfaz vendas nem avança o job."""
+    config, api, erp = setup_job()
+    erp.fail_products = True
+    assert executar_sincronizacao(api, config)["status"] == "failed"
+    assert [urlsplit(url).path for url, _ in erp.calls] == ["/vendas", "/produtos"]
+    assert any(payload.get("p_action") == "commit" for _, payload in api.calls)
+    assert actions(api)[-1] == "fail"
+    assert "finish" not in actions(api)
 
 
 def test_sem_trabalho_nao_consulta_erp_nem_persiste():
