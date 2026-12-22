@@ -27,7 +27,7 @@ begin
       c.document_id as pedido,
       coalesce(sum(
         case
-          when (v.payload->>'quantity') ~ '^-?[0-9]+(\\.[0-9]+)?$'
+          when (v.payload->>'quantity') ~ '^-?[0-9]+(\.[0-9]+)?$'
             then (v.payload->>'quantity')::numeric
           else 0
         end
