@@ -58,14 +58,14 @@ def validar_configuracao(values: Mapping[str, Any], transport: TransporteConsult
     """Confere configuração completa sem rede, sem autenticar ou reservar trabalho."""
     if not isinstance(values, Mapping):
         raise ValueError("Configuração protegida da sincronização inválida.")
-    allowed = {"SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SYNC_JOB_SECRET"}
+    allowed = {"SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "SUPABASE_ANON_KEY", "SYNC_JOB_SECRET"}
     if any(not isinstance(key, str) or key not in allowed and not key.startswith("GESTAOCLICK_") for key in values):
         raise ValueError("Use somente a configuração dedicada da sincronização, sem chaves administrativas.")
     secret = values.get("SYNC_JOB_SECRET")
     if not isinstance(secret, str) or not re.fullmatch(r"[a-f0-9]{64}", secret):
         raise ValueError("O segredo dedicado da sincronização é inválido.")
     settings = Settings(supabase_url=values.get("SUPABASE_URL", ""),
-                        publishable_key=values.get("SUPABASE_PUBLISHABLE_KEY", ""), timeout_seconds=10)
+                        publishable_key=values.get("SUPABASE_PUBLISHABLE_KEY") or values.get("SUPABASE_ANON_KEY", ""), timeout_seconds=10)
     organization_id = _uuid(values.get("GESTAOCLICK_ORGANIZATION_ID"))
     reader = build_reader(values, transport)
     _uuid(reader.config.source_id)
