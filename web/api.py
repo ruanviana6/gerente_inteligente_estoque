@@ -269,7 +269,7 @@ class SupabaseAPI:
                     or len(payload["p_snapshot_at"]) > 40
                     or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)", payload["p_snapshot_at"])
                     or type(payload["p_expected_rows"]) is not int
-                    or not 1 <= payload["p_expected_rows"] <= 1000
+                    or not 1 <= payload["p_expected_rows"] <= 10000
                     or not isinstance(payload["p_expected_stock"], str)
                     or not re.fullmatch(r"-?[0-9]{1,13}(?:\.[0-9]{1,6})?", payload["p_expected_stock"])
                     or not isinstance(payload["p_rows"], list)
