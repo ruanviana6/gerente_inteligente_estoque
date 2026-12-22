@@ -14,8 +14,8 @@ from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
-from integracoes.configuration import contract_fingerprint
 from integracoes.catalog_full import consultar_catalogo_automatico
+from integracoes.configuration import contract_fingerprint
 from integracoes.gestaoclick import ContratoInvalido, GestaoClickError, TransporteConsulta, TransporteHTTPS
 from integracoes.runtime import GestaoClickReader, build_reader
 from sincronizacao.periodos import validar_periodo
