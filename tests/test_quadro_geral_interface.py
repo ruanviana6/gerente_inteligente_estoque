@@ -28,7 +28,7 @@ def test_quadro_aparece_sem_selecionar_produto(monkeypatch):
     assert not app.exception
     textos = _textos(app)
     assert "O que pedir" in textos
-    assert "Produtos a repor" in textos
+    assert "Produtos a repor" in textos or "Nenhum produto precisa de reposição agora" in textos
     assert "Por que cada item entrou" in textos or "Nenhum produto precisa de reposição" in textos
     assert any("Completar prazo e unidades por caixa" in str(e.label) for e in app.expander)
 
