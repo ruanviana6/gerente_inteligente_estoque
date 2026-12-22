@@ -221,7 +221,7 @@ def test_commit_ja_concluido_retomado_sem_reler_vendas():
     assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True}
     assert [urlsplit(url).path for url, _ in erp.calls] == ["/produtos"]
     assert any(name == "sync_job_catalog" for name, _ in api.calls)
-    assert actions(api) == ["authorize", "authorize", "finish"]
+    assert actions(api) == ["authorize", "authorize", "authorize", "finish"]
 
 
 def test_revogacao_antes_commit_impede_promocao_e_checkpoint():
