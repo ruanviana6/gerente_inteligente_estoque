@@ -26,6 +26,24 @@ def exemplo():
     }
 
 
+
+def test_foto_automatica_com_mais_de_mil_produtos_e_aceita():
+    """A fotografia automática acompanha o limite de dez mil do banco."""
+    produtos = [
+        {"id": str(index), "estoque": "1"}
+        for index in range(1, 1483)
+    ]
+    payload = {
+        "found": True, "automatic": True, "store_id": "416023",
+        "created_at": "2026-12-22T01:00:00+00:00",
+        "product_count": len(produtos), "total_stock": str(len(produtos)),
+        "products": produtos,
+    }
+    foto = validar_fotografia(payload, "416023")
+    assert len(foto["rows"]) == 1482
+    assert foto["rows"][0]["Produto (ID)"] == "1"
+    assert foto["rows"][-1]["Produto (ID)"] == "1482"
+
 def test_foto_reconciliada_apresenta_estoque_historico_sem_descontos():
     got = validar_fotografia(exemplo(), "416023")
     assert got["store_id"] == "416023"
