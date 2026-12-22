@@ -205,9 +205,12 @@ def _estoque(value: Any) -> Decimal | None:
 
 def _projetar(
     body: dict, *, pagina: int = 1, max_exibidos: int = MAX_PRODUTOS_EXIBIDOS,
+    max_variacoes: int = MAX_VARIACOES_RECEBIDAS,
 ) -> tuple[tuple[ProdutoCatalogo, ...], int, int | None]:
     """Valida a página inteira; permite ao leitor completo manter todas as linhas."""
-    if type(pagina) is not int or pagina < 1 or type(max_exibidos) is not int or not 1 <= max_exibidos <= 100:
+    if (type(pagina) is not int or pagina < 1 or type(max_exibidos) is not int
+            or not 1 <= max_exibidos <= 100 or type(max_variacoes) is not int
+            or not 1 <= max_variacoes <= 10000):
         raise ContratoInvalido("Limites inválidos na prévia do catálogo.")
     rows = body.get("data")
     if (type(body.get("code")) is not int or body["code"] != 200
@@ -241,7 +244,7 @@ def _projetar(
         if not isinstance(variations, list):
             raise ContratoInvalido("As variações do produto estão em formato inválido.")
         variation_count += len(variations)
-        if variation_count > MAX_VARIACOES_RECEBIDAS:
+        if variation_count > max_variacoes:
             raise ContratoInvalido("A prévia excede o limite de variações permitido.")
         parsed = []
         ids = set()
