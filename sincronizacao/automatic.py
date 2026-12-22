@@ -132,12 +132,17 @@ class _TransporteComPrazo:
     def __init__(self, delegate: TransporteConsulta | None, clock: Callable[[], float], deadline: float):
         """Guarda o transporte sem criar conexão até uma leitura autorizada."""
         self.delegate, self.clock, self.deadline = delegate, clock, deadline
+        self.requests = 0
+        self.max_requests = 100
 
     def get(self, url: str, headers: Mapping[str, str], timeout: float):
         """Recusa novo GET quando o orçamento termina, preservando o checkpoint."""
         remaining = self.deadline - self.clock()
         if remaining <= 0:
             raise SyncJobError("O orçamento de execução terminou.")
+        if self.requests >= self.max_requests:
+            raise SyncJobError("O limite de consultas do job foi atingido.")
+        self.requests += 1
         if self.delegate is None:
             self.delegate = TransporteHTTPS()
         return self.delegate.get(url, headers, min(timeout, remaining))
@@ -185,8 +190,11 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
             config.reader.config, job["store_id"], transporte=reader._transport,
         )
         rows = catalog.linhas_snapshot()
-        if (not rows or len(rows) != catalog.total_informado or len(rows) > 1000
-                or catalog.soma_estoque is None
+        rows_size = len(json.dumps(
+            rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+        ).encode("utf-8"))
+        if (not rows or len(rows) != catalog.total_informado or len(rows) > 10000
+                or rows_size > 700000 or catalog.soma_estoque is None
                 or any(product.nome is None for product in catalog.produtos)
                 or any(product.estoque is None or product.estoque < 0 for product in catalog.produtos)):
             raise SyncJobError("A fotografia completa do catálogo não pôde ser reconciliada.")
