@@ -26,7 +26,7 @@ def validar_fotografia(value, loja):
         return None
     produtos = value.get("products")
     n = value.get("product_count")
-    if value.get("found") is not True or not isinstance(produtos, list) or type(n) is not int or not 1 <= n <= 1000 or len(produtos) != n:
+    if value.get("found") is not True or not isinstance(produtos, list) or type(n) is not int or not 1 <= n <= 10000 or len(produtos) != n:
         raise ContratoInvalido("A fotografia não possui cobertura reconciliada.")
     try:
         data = datetime.fromisoformat(value["created_at"].replace("Z", "+00:00"))
@@ -42,7 +42,7 @@ def validar_fotografia(value, loja):
         if not isinstance(row, dict):
             raise ContratoInvalido("Produto inválido na fotografia.")
         codigo = row.get("id")
-        if not isinstance(codigo, str) or not 1 <= len(codigo) <= 20 or not codigo.isascii() or not codigo.isdigit() or codigo in vistos:
+        if not isinstance(codigo, str) or not 1 <= len(codigo) <= 30 or not codigo.isascii() or not codigo.isdigit() or codigo in vistos:
             raise ContratoInvalido("ID de produto duplicado ou inválido.")
         valor = row.get("estoque")
         if isinstance(valor, bool) or not isinstance(valor, (int, float, str, Decimal)):
