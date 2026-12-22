@@ -1,10 +1,10 @@
-# Sincronização automática de vendas
+# Sincronização automática de vendas e catálogo
 
-O conector mantém o GestãoClick somente leitura. Ele atualiza uma cópia de
-linhas de vendas no Supabase. Não cadastra vendas, não emite notas e não altera
-saldos no ERP. Catálogo e saldo do motor de estoque continuam sendo recebidos
-por CSV; a autorização de consulta não significa que esses recursos estejam
-sincronizados nesta versão.
+O conector mantém o GestãoClick somente leitura. Ele atualiza linhas de vendas
+no Supabase e a fotografia atual do catálogo/estoque da loja aprovada. Não
+cadastra vendas, não emite notas, não lança movimentações e não altera saldos
+no ERP. A fotografia de catálogo fica separada do motor de reposição: não
+promove saldo ao motor nem cria vínculos SKU/produto por aproximação.
 
 ## O que mudou
 
@@ -14,8 +14,17 @@ sincronizados nesta versão.
   navegador, sair da conta ou a hibernação do app não interrompem o agendador.
 - O Master aprova uma fonte, loja e contrato. O executor usa uma credencial
   dedicada; não recebe senha Master, JWT de usuário ou chave `service_role`.
-- Cada execução lê uma janela de até 30 dias e consolida somente após validar
-  todas as páginas, quantidades e identificadores. Não publica carga parcial.
+- Cada execução lê uma janela de vendas de até 30 dias e consolida somente após
+  validar todas as páginas, quantidades e identificadores. Não publica carga parcial.
+- Depois da consolidação das vendas, consulta também `GET /produtos` com o
+  `loja_id` autorizado. Confere paginação, IDs, nomes, saldos e variações e
+  atualiza somente a fotografia atual do catálogo no Supabase.
+- O catálogo automático aceita até 10.000 produtos/100 páginas, dentro do limite
+  conjunto de 150 requisições e 180 segundos por job. Lotes sem nome, sem saldo,
+  com saldo negativo, incompletos ou acima do limite não substituem a fotografia atual.
+- Se a leitura do catálogo falhar depois do commit de vendas, o job não avança
+  o checkpoint. A próxima execução retoma a fotografia do catálogo sem reler
+  nem duplicar a janela de vendas já consolidada.
 - A carga inicial percorre até 732 dias do mais recente para o mais antigo.
   As próximas janelas ficam disponíveis depois de uma hora, até completar a carga.
   Depois, a próxima janela é agendada a cada 15 minutos, respeitando o horário
@@ -38,8 +47,9 @@ a chave enxergou todas as vendas da empresa.
    usar **Verificar configuração da sincronização**. O diagnóstico lista apenas
    nomes de configurações ausentes, sem mostrar seus valores e sem consultar o ERP.
 3. Conferir fonte interna, ID real da loja, contrato de GET, nomes dos filtros,
-   mapa de campos, situações, devoluções e instante de alteração. As chaves de
-   acesso sozinhas não permitem inferir esses campos.
+   mapa de campos, situações, devoluções e instante de alteração. A chave
+   GestãoClick também precisa ter permissão de consulta de produtos/estoque.
+   As chaves de acesso sozinhas não permitem inferir campos ou status de vendas.
 4. Preparar uma amostra real, com **DEMO desmarcado**, e comparar com o ERP.
    A demonstração fictícia não comprova a conexão ou a integridade dos dados reais.
 5. Escolher o histórico e intervalo, confirmar a validação e ativar. O banco
@@ -59,7 +69,8 @@ continua espaçada em 60 minutos para controlar o volume.
 Em **GitHub → Settings → Environments → sincronizacao**, guardar um Secret
 chamado `SYNC_JOB_CONFIG_JSON`. Ele contém um objeto JSON com:
 
-- `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` do projeto existente;
+- `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` do projeto existente
+  (chave `sb_publishable_` atual ou chave JWT legada `anon` ativa);
 - `SYNC_JOB_SECRET`, credencial exclusiva gerada na ativação Master;
 - as configurações `GESTAOCLICK_*` conferidas que já ficam protegidas no servidor:
   ativação, URL, tokens, organização, fonte, loja, um contrato, campos, situações
@@ -97,8 +108,10 @@ ERP. Falhas anteriores não avançam a janela. Quando o conteúdo muda durante u
 tentativa, o staging descartável pode ser cancelado; o histórico consolidado é
 preservado. Ausência de uma venda na resposta nunca é tratada como exclusão.
 
-Por job: até 180 segundos, 100 requisições, 10 mil registros, 30 dias e páginas
-internas de cem linhas. Permanecem os limites de bytes e validação de paginação.
+Por job: até 180 segundos, 150 requisições combinadas para vendas e catálogo,
+10 mil registros por conjunto, 30 dias por janela de vendas e páginas internas
+de cem linhas. O payload do catálogo tem limite próprio de 700 KB. Permanecem
+os limites de bytes e validação estrita de paginação.
 Um período acima do limite de volume é recusado; não se aceita truncamento silencioso.
 
 O limite atual de mil execuções registradas por organização é verificado antes
@@ -134,9 +147,9 @@ para importar dados é recusada antes de consultar o ERP. Não apagar dados,
 registros históricos ou estruturas legadas de PDV; reativação futura exigiria
 nova decisão e homologação.
 
-**Essa escolha não conclui a integração real.** Mesmo com a prévia de vendas de
-produtos funcionando, o sincronizador ainda precisa de uma correspondência
-comprovada entre produto/variação e SKU, tratamento de devoluções, identidade
-das linhas, datas de atualização e cobertura real da loja. Não criar valores
-fictícios para esses campos, nem ativar a carga histórica ou a automação enquanto
-a reconciliação estiver pendente. Dados reais do ERP permanecem somente leitura.
+A consulta automática do catálogo agora é feita pela API, mas a fotografia
+permanece independente do motor de reposição. A integração não inventa vínculo
+entre ID de produto, ID de variação e SKU de venda, não transforma ausência em
+exclusão e não declara cobertura humana completa. O mapa de vendas, os status,
+as devoluções e a abrangência da loja continuam sujeitos à validação do contrato
+real da conta. Dados reais do ERP permanecem somente leitura.
