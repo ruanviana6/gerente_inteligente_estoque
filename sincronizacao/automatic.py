@@ -186,7 +186,9 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         )
         rows = catalog.linhas_snapshot()
         if (not rows or len(rows) != catalog.total_informado or len(rows) > 1000
-                or catalog.soma_estoque is None):
+                or catalog.soma_estoque is None
+                or any(product.nome is None for product in catalog.produtos)
+                or any(product.estoque is None or product.estoque < 0 for product in catalog.produtos)):
             raise SyncJobError("A fotografia completa do catálogo não pôde ser reconciliada.")
         run_id = _uuid(completed_run.get("id"))
         run_claim_token = _uuid(completed_run.get("claim_token"))
