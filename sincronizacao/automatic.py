@@ -155,6 +155,10 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
     deadline = clock() + MAX_JOB_SECONDS
     claim_token = None
     stage = "claim"
+    reader = replace(
+        config.reader,
+        _transport=_TransporteComPrazo(config.reader._transport, clock, deadline),
+    )
 
     def step(job: dict, action: str, payload: dict | None = None):
         """Encaminha somente ações fechadas e respeita o prazo antes de cada RPC."""
@@ -178,7 +182,7 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         """Atualiza a fotografia do catálogo somente após vendas consolidadas."""
         authorize(job)
         catalog = consultar_catalogo_automatico(
-            config.reader.config, job["store_id"], transporte=config.reader._transport,
+            config.reader.config, job["store_id"], transporte=reader._transport,
         )
         rows = catalog.linhas_snapshot()
         if (not rows or len(rows) != catalog.total_informado or len(rows) > 1000
@@ -224,7 +228,6 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
             finish(job)
             return {"status": "completed", "resumed": True}
         stage = "read"
-        reader = replace(config.reader, _transport=_TransporteComPrazo(config.reader._transport, clock, deadline))
         raw_rows = reader.read(job["start"], job["end"])
         stage = "reconcile"
         rows, quantity = reconcile(raw_rows, job["source_id"],
