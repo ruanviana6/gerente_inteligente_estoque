@@ -220,6 +220,31 @@ def test_transporte_traduz_erro_de_rede_sem_conteudo(monkeypatch):
     assert "detalhe_com_token" not in str(failure.value)
 
 
+
+def test_sync_worker_envia_bearer_somente_para_chave_anon_legada():
+    """JWT anon legado precisa do Bearer; publishable moderno fica só em apikey."""
+    calls = []
+
+    def transport(*args):
+        """Captura headers sem abrir conexão externa."""
+        calls.append(args)
+        return HTTPResponse(200, b'{"status":"not_due"}')
+
+    secret = "a" * 64
+    legacy = SupabaseAPI(Settings(PROJECT_URL, legacy_key("anon")), transport)
+    assert legacy.sync_job_rpc("sync_job_claim", {"p_secret": secret, "p_contract_hash": "b" * 64}) == {
+        "status": "not_due"
+    }
+    assert calls[0][2]["apikey"] == legacy.settings.publishable_key
+    assert calls[0][2]["Authorization"] == f"Bearer {legacy.settings.publishable_key}"
+
+    calls.clear()
+    modern = SupabaseAPI(settings(), transport)
+    modern.sync_job_rpc("sync_job_claim", {"p_secret": secret, "p_contract_hash": "b" * 64})
+    assert calls[0][2]["apikey"] == "sb_publishable_ficticio"
+    assert "Authorization" not in calls[0][2]
+
+
 def test_job_e_limitado_a_rpc_dedicada_sem_chave_admin_ou_bearer():
     """O worker usa segredo próprio no corpo e não recebe acesso genérico ao banco."""
     calls = []
