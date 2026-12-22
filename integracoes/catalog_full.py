@@ -31,6 +31,8 @@ from web.errors import AuthorizationError
 MAX_PAGINAS_CATALOGO = 10
 LIMITE_PAGINA = 100
 MAX_ITENS_CATALOGO = MAX_PAGINAS_CATALOGO * LIMITE_PAGINA
+MAX_PAGINAS_CATALOGO_AUTO = 100
+MAX_ITENS_CATALOGO_AUTO = MAX_PAGINAS_CATALOGO_AUTO * LIMITE_PAGINA
 
 
 class PaginacaoCatalogoInvalida(ContratoInvalido):
@@ -84,7 +86,11 @@ class CatalogoCompleto:
         ]
 
 
-def _conferir_meta(meta: Any, *, pagina: int, recebidos: int) -> tuple[int, int, int]:
+def _conferir_meta(
+    meta: Any, *, pagina: int, recebidos: int,
+    max_itens: int = MAX_ITENS_CATALOGO,
+    max_paginas: int = MAX_PAGINAS_CATALOGO,
+) -> tuple[int, int, int]:
     """Aceita os aliases documentados, mas nunca calcula fim por página curta."""
     if not isinstance(meta, dict) or "proxima_url" not in meta:
         raise PaginacaoCatalogoInvalida("META")
@@ -97,7 +103,7 @@ def _conferir_meta(meta: Any, *, pagina: int, recebidos: int) -> tuple[int, int,
     paginas = (total + limite - 1) // limite if limite else 0
     if not 1 <= limite <= LIMITE_PAGINA:
         raise PaginacaoCatalogoInvalida("LIMITE")
-    if total > MAX_ITENS_CATALOGO or paginas > MAX_PAGINAS_CATALOGO:
+    if total > max_itens or paginas > max_paginas:
         raise PaginacaoCatalogoInvalida("EXCESSO")
     if meta["pagina_atual"] != pagina or pagina > max(paginas, 1):
         raise PaginacaoCatalogoInvalida("PAGINA")
@@ -209,7 +215,7 @@ def consultar_catalogo_automatico(
     paginas_consultadas = 0
     continuacoes_sem_loja = 0
 
-    for pagina in range(1, MAX_PAGINAS_CATALOGO + 1):
+    for pagina in range(1, MAX_PAGINAS_CATALOGO_AUTO + 1):
         if pagina > 1:
             time.sleep(config.interval_seconds)
         url = base + "/produtos?" + urlencode({
@@ -233,6 +239,7 @@ def consultar_catalogo_automatico(
         lote, recebidos, _ = _projetar(payload, pagina=pagina, max_exibidos=LIMITE_PAGINA)
         total, limite, paginas = _conferir_meta(
             payload.get("meta"), pagina=pagina, recebidos=recebidos,
+            max_itens=MAX_ITENS_CATALOGO_AUTO, max_paginas=MAX_PAGINAS_CATALOGO_AUTO,
         )
         if total_esperado is None:
             total_esperado, limite_efetivo = total, limite
@@ -246,7 +253,7 @@ def consultar_catalogo_automatico(
         paginas_consultadas = pagina
         if len(produtos) == total_esperado:
             break
-        if pagina >= MAX_PAGINAS_CATALOGO:
+        if pagina >= MAX_PAGINAS_CATALOGO_AUTO:
             raise PaginacaoCatalogoInvalida("EXCESSO")
         limite_solicitado, sem_loja = _conferir_proxima_url(
             payload["meta"]["proxima_url"], base=base, loja=store_id,
