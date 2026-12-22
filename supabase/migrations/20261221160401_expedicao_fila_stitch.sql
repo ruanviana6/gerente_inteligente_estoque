@@ -1,9 +1,8 @@
 begin;
 
--- Recuperada da definição e das permissões já aplicadas no Supabase
--- (versão 20261221160401). Mantém a fila Stitch com escopo por organização.
--- A função exige shipping.manage antes de ler pedidos e linhas de vendas.
-create or replace function public.expedicao_fila(
+-- A lógica privilegiada permanece no schema privado. A função pública é
+-- SECURITY INVOKER e apenas encaminha a chamada autenticada para o núcleo.
+create or replace function private.expedicao_fila(
   p_offset integer,
   p_atrasados boolean default false
 ) returns jsonb
@@ -28,7 +27,7 @@ begin
       c.document_id as pedido,
       coalesce(sum(
         case
-          when (v.payload->>'quantity') ~ '^-?[0-9]+(\.[0-9]+)?$'
+          when (v.payload->>'quantity') ~ '^-?[0-9]+(\\.[0-9]+)?$'
             then (v.payload->>'quantity')::numeric
           else 0
         end
@@ -87,6 +86,18 @@ begin
 
   return resultado;
 end
+$$;
+
+create or replace function public.expedicao_fila(
+  p_offset integer,
+  p_atrasados boolean default false
+) returns jsonb
+language sql
+stable
+security invoker
+set search_path=''
+as $$
+  select private.expedicao_fila(p_offset,p_atrasados);
 $$;
 
 revoke all on function public.expedicao_fila(integer,boolean)
