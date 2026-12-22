@@ -1,61 +1,56 @@
-"""Regressões da tela com uma unidade editada antes de avançar."""
+"""Regressões da tela de expedição: alterações pendentes bloqueiam avanço."""
 
 from streamlit.testing.v1 import AppTest
 
 
 def _tela(separado):
-    """Exercita os widgets reais com uma conferência já salva e completa."""
+    """Renderiza a interface atual com uma fila e itens inteiramente fictícios."""
     app = AppTest.from_string("""
 from types import SimpleNamespace
-from unittest.mock import patch
-
 import streamlit as st
-
+from unittest.mock import patch
 from web.expedicao import expedicao
-
 
 def rpc(nome, args, permissao):
     assert permissao == "shipping.manage"
     if nome == "expedicao_fila":
         return [{"source_id": "F", "loja": "L", "pedido": "P", "data_pedido": "2026-01-10",
                  "atrasado": False, "separado_em": st.session_state.separado}]
+    if nome == "expedicao_listar":
+        return []
     if nome == "expedicao_itens" and "p_valores" not in args:
         return {"itens": {"a": {"sku": "A", "qtd": 3}}, "salvos": {"a": 3},
                 "revisao": "v1", "mudou": False}
     raise AssertionError("Uma edição pendente não pode avançar a etapa")
 
-
 ctx = SimpleNamespace(can=lambda p: p == "shipping.manage")
 servico = SimpleNamespace(auth=SimpleNamespace(rpc=rpc, require=lambda p: ctx))
-with patch("web.pages._validar_contexto"), patch("web.expedicao.page_header"):
+with patch("web.pages._validar_contexto"):
     expedicao(servico, ctx)
 """)
     app.session_state.separado = separado
     app.run()
     assert not app.exception
-    app.checkbox[0].check().run()
+    app.button(key="exp_F_L_P_toggle_itens").click().run()
+    assert not app.exception
     return app
 
 
 def test_correcao_pendente_impede_separacao():
-    """A edição e o clique saem juntos, sem um rerun intermediário."""
+    """Uma quantidade alterada não pode ser separada antes de salvar."""
     tela = _tela(False)
-    assert tela.button[-1].label == "Marcar como separado"
-    tela.number_input[1].set_value(2)
-    tela.button[-1].click().run()
+    assert any(b.label == "Marcar como separado" for b in tela.button)
+    next(w for w in tela.number_input if w.label.startswith("SKU A")).set_value(2).run()
     assert not tela.exception
-    assert "alterações pendentes" in tela.warning[0].value
-    assert [b.label for b in tela.button] == ["Salvar quantidades"]
+    assert any("alterações não salvas" in c.value.lower() for c in tela.caption)
+    assert not any(b.label == "Marcar como separado" for b in tela.button)
 
 
 def test_correcao_pendente_impede_despacho():
-    """O mesmo bloqueio se aplica depois de registrar a separação."""
+    """Uma quantidade alterada também bloqueia despacho após separação."""
     tela = _tela(True)
-    tela.selectbox[0].select("Correios").run()
-    assert tela.button[-1].label == "Confirmar despacho"
-    assert not tela.button[-1].disabled
-    tela.number_input[1].set_value(1)
-    tela.button[-1].click().run()
+    tela.selectbox[0].set_value("Correios").run()
+    next(w for w in tela.number_input if w.label.startswith("SKU A")).set_value(1).run()
     assert not tela.exception
-    assert "alterações pendentes" in tela.warning[0].value
-    assert not tela.selectbox
+    assert any("alterações não salvas" in c.value.lower() for c in tela.caption)
+    assert not any(b.label == "Saiu / Despachar" for b in tela.button)

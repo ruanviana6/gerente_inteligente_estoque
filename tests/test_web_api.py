@@ -220,6 +220,31 @@ def test_transporte_traduz_erro_de_rede_sem_conteudo(monkeypatch):
     assert "detalhe_com_token" not in str(failure.value)
 
 
+
+def test_sync_worker_envia_bearer_somente_para_chave_anon_legada():
+    """JWT anon legado precisa do Bearer; publishable moderno fica só em apikey."""
+    calls = []
+
+    def transport(*args):
+        """Captura headers sem abrir conexão externa."""
+        calls.append(args)
+        return HTTPResponse(200, b'{"status":"not_due"}')
+
+    secret = "a" * 64
+    legacy = SupabaseAPI(Settings(PROJECT_URL, legacy_key("anon")), transport)
+    assert legacy.sync_job_rpc("sync_job_claim", {"p_secret": secret, "p_contract_hash": "b" * 64}) == {
+        "status": "not_due"
+    }
+    assert calls[0][2]["apikey"] == legacy.settings.publishable_key
+    assert calls[0][2]["Authorization"] == f"Bearer {legacy.settings.publishable_key}"
+
+    calls.clear()
+    modern = SupabaseAPI(settings(), transport)
+    modern.sync_job_rpc("sync_job_claim", {"p_secret": secret, "p_contract_hash": "b" * 64})
+    assert calls[0][2]["apikey"] == "sb_publishable_ficticio"
+    assert "Authorization" not in calls[0][2]
+
+
 def test_job_e_limitado_a_rpc_dedicada_sem_chave_admin_ou_bearer():
     """O worker usa segredo próprio no corpo e não recebe acesso genérico ao banco."""
     calls = []
@@ -240,3 +265,38 @@ def test_job_e_limitado_a_rpc_dedicada_sem_chave_admin_ou_bearer():
     with pytest.raises(ConfigurationError):
         api.job_rpc("report_job_claim", {"p_job_secret": "curto"})
     assert len(calls) == 1
+
+
+def test_sync_job_catalog_usa_rpc_restrita_e_valida_lote_antes_da_rede():
+    """A fotografia automática só aceita lote fechado e credencial dedicada."""
+    calls = []
+
+    def transport(*args):
+        calls.append(args)
+        return HTTPResponse(200, b'{"status":"updated"}')
+
+    api = SupabaseAPI(settings(), transport)
+    payload = {
+        "p_secret": "a" * 64,
+        "p_claim": "80000000-0000-4000-8000-000000000001",
+        "p_run_id": "50000000-0000-4000-8000-000000000001",
+        "p_run_claim_token": "60000000-0000-4000-8000-000000000001",
+        "p_snapshot_at": "2026-12-22T01:00:00+00:00",
+        "p_expected_rows": 1,
+        "p_expected_stock": "12",
+        "p_rows": [{
+            "id": "1001", "codigo_interno": "SKU-1", "nome": "Produto fictício",
+            "categoria": None, "estoque": "12",
+            "variacoes_sem_id": 0, "variacoes_sem_codigo": 0,
+        }],
+    }
+    assert api.sync_job_rpc("sync_job_catalog", payload) == {"status": "updated"}
+    assert calls[0][1].endswith("/rest/v1/rpc/sync_job_catalog")
+    assert calls[0][2]["apikey"] == "sb_publishable_ficticio"
+    assert "Authorization" not in calls[0][2]
+
+    calls.clear()
+    payload["p_expected_rows"] = 2
+    with pytest.raises(AppError):
+        api.sync_job_rpc("sync_job_catalog", payload)
+    assert calls == []

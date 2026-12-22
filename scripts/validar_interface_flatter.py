@@ -267,7 +267,7 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
             )
             if largura == 1440:
                 pagina.get_by_role("button", name="Preparar CSV do relatório", exact=True).click()
-                quadro_csv = pagina.frame_locator("iframe").get_by_role("link", name="Salvar CSV", exact=True)
+                quadro_csv = pagina.frame_locator('iframe[srcdoc*="data:text/csv"]').get_by_role("link", name="Salvar CSV", exact=True)
                 quadro_csv.wait_for()
                 with pagina.expect_download() as transferencia:
                     quadro_csv.click()
@@ -275,7 +275,21 @@ def verificar_fluxos(browser, base: str, destino: Path, controle: Path, estrito:
                 assert caminho_csv and Path(caminho_csv).stat().st_size > 0
                 resultados["fluxos"]["download-mensal-sob-demanda"] = "aprovado"
             navegar(pagina, "Administração")
-            pagina.get_by_label("Usuário para editar", exact=True).wait_for()
+            areas_admin = pagina.get_by_role("radiogroup", name="Área administrativa", exact=True)
+            areas_admin.get_by_role("radio", name="Usuários e permissões", exact=True).check(force=True)
+            aguardar_tela(pagina)
+            # A tela começa pela escolha da operação; o seletor de usuário
+            # só aparece depois de selecionar explicitamente "Editar acessos".
+            operacao_usuarios = pagina.get_by_label("Operação de usuários", exact=True)
+            # Streamlit renderiza selectbox como combobox React Aria, não como
+            # elemento HTML <select>; confirma a opção visível pelo teclado.
+            operacao_usuarios.click()
+            operacao_usuarios.press("Enter")
+            aguardar_tela(pagina)
+            if pagina.get_by_label("Usuário para editar", exact=True).count() == 0:
+                pagina.get_by_text("Ainda não há outra conta autorizada para editar.", exact=True).wait_for()
+            else:
+                pagina.get_by_label("Usuário para editar", exact=True).wait_for()
             resultados["telas"][f"administracao-{largura}"] = verificar_layout(
                 pagina, f"administracao-{largura}", destino, estrito, miniaturas,
             )

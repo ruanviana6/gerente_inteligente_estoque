@@ -43,7 +43,10 @@ def _verificar_conexao(servico, contexto):
                    "em GESTAOCLICK_ORGANIZATION_ID.")
         st.code(contexto.profile.organization_id, language=None)
         with st.form("diagnostico_gestaoclick"):
-            autorizado = True
+            autorizado = st.checkbox(
+                "Autorizo uma consulta real de lojas para verificar a conexão",
+                key="consentimento_diagnostico_gestaoclick",
+            )
             verificar = st.form_submit_button("Verificar conexão")
         if verificar:
             from integracoes.diagnostico import diagnosticar_conexao
@@ -118,7 +121,10 @@ def sincronizar_vendas(servico, *, expedicao=False):
         datas = st.date_input("Período da consulta", (hoje_local().date() - timedelta(days=59), hoje_local().date()),
                              max_value=hoje_local().date())
         st.caption("Somente API GestãoClick real e autorizada. Período máximo: 732 dias, incluindo início e fim.")
-        autorizado = True
+        autorizado = st.checkbox(
+            "Confirmo autorização da empresa, contrato e permissões de leitura (consulta real)",
+            key="consentimento_sincronizacao_gestaoclick",
+        )
         preparar = st.form_submit_button("Preparar prévia", type="primary")
     coordenador = SyncCoordinator(servico.auth)
     if preparar:

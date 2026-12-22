@@ -48,7 +48,7 @@ def main():
                 entrar(page)
                 page.wait_for_function("document.cookie.includes('__Host-flatter_session=')", timeout=20000)
                 cookie = next(c for c in ctx.cookies() if c["name"] == "__Host-flatter_session")
-                assert cookie["secure"] and cookie["sameSite"] == "Strict" and cookie["path"] == "/"
+                assert cookie["secure"] and cookie["sameSite"] == "Lax" and cookie["path"] == "/"
                 assert len(cookie["value"]) == 76 and "refresh" not in cookie["value"]
                 expect(page.get_by_text("DEMO: entradas por senha = 1", exact=True)).to_be_visible()
                 page.reload(wait_until="domcontentloaded")

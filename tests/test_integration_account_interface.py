@@ -12,7 +12,7 @@ from integracoes.gestaoclick import RespostaGestaoClick
 from web.auth import AccessContext
 
 ORG = "10000000-0000-4000-8000-000000000001"
-CONSENT = "Autorizo consultar as lojas e situações da minha conta"
+CONSENT = "Autorizo consultar lojas e situações do GestãoClick para configurar a integração"
 PRIVATE = "NAO-EXIBIR-CREDENCIAL-FICTICIA"
 
 

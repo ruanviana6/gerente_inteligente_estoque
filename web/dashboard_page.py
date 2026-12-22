@@ -222,24 +222,11 @@ def visao_geral(servico, contexto):
         except (AppError, GestaoClickError, ValueError):
             fotos_cache[(fonte, loja_id)] = None
 
-    # --- Barra superior de status + ação única ---
-    col_status, col_acao = st.columns([3.5, 1.2], vertical_alignment='center')
-    with col_status:
+    # --- Barra superior de status ---
+    with st.container(horizontal=True, vertical_alignment='center'):
         render_atualidade(meta, dados.get('calculated_at'))
         if resumo and resumo.get('mode') == 'demo':
             st.caption('DEMO · Amostra de teste — não use para comprar.')
-    with col_acao:
-        if contexto.profile.role == 'Master' and (resumo or meta.get('snapshot_date')):
-            if st.button(
-                'Atualizar agora',
-                type='primary',
-                width='stretch',
-                key='overview_atualizar_agora',
-                help='Recalcula o resumo com os dados já sincronizados no Supabase.',
-            ):
-                with st.spinner('Atualizando indicadores…'):
-                    servico.refresh_dashboard()
-                st.rerun()
 
     # --- 1. Faixa de 5 KPIs (layout Stitch) ---
     _render_kpis_stitch(resumo, dados, contexto, foto_resumo)

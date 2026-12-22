@@ -82,12 +82,6 @@ def _bloco_abc_e_previsao(contexto) -> None:
     """Exibe Curva ABC e Previsão de Demanda (30d) a partir do último lote já carregado na sessão."""
     from web.theme import status_badge, surface
 
-    # Busca dados de fotografia real já presentes na sessão (zero nova consulta ERP)
-    foto = None
-    for k, v in st.session_state.items():
-        if isinstance(v, dict) and "rows" in v and isinstance(v.get("rows"), list) and v["rows"]:
-            foto = v
-            break
     vendas_diretas = None
     for k, v in st.session_state.items():
         if k.startswith("estoque_direto_") and isinstance(v, list) and v:

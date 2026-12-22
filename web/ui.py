@@ -343,6 +343,30 @@ def _area_autenticada(servico: Any) -> None:
         st.divider()
         _conta(servico, contexto)
     _vigiar_autorizacao(servico, assinatura, execucao)
+    # A ação global fica disponível em todas as áreas. O rerun recarrega a
+    # página atual a partir da cópia autorizada no Supabase; para Master,
+    # também recalcula o resumo compartilhado sem consultar o ERP diretamente.
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        if st.button(
+            "Atualizar agora",
+            key="global_atualizar_dados",
+            type="secondary",
+            help="Recarrega os dados já sincronizados. A leitura do GestãoClick segue o agendamento aprovado.",
+        ):
+            try:
+                if _perfil(contexto, "role") == "Master" and contexto.can("dashboard.view"):
+                    with st.spinner("Atualizando indicadores compartilhados…"):
+                        servico.refresh_dashboard()
+                st.rerun()
+            except (AuthenticationError, AuthorizationError):
+                _encerrar_sessao(servico)
+                st.rerun()
+            except ValueError as error:
+                st.info(str(error))
+                st.rerun()
+            except AppError:
+                st.warning("Não foi possível atualizar os indicadores. Os dados anteriores foram preservados.")
+                st.rerun()
     if not permitidas:
         st.info("Sua conta está ativa, mas nenhuma funcionalidade foi liberada. Solicite acesso ao Master.")
         return

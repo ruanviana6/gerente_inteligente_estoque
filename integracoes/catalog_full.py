@@ -31,6 +31,8 @@ from web.errors import AuthorizationError
 MAX_PAGINAS_CATALOGO = 10
 LIMITE_PAGINA = 100
 MAX_ITENS_CATALOGO = MAX_PAGINAS_CATALOGO * LIMITE_PAGINA
+MAX_PAGINAS_CATALOGO_AUTO = 100
+MAX_ITENS_CATALOGO_AUTO = MAX_PAGINAS_CATALOGO_AUTO * LIMITE_PAGINA
 
 
 class PaginacaoCatalogoInvalida(ContratoInvalido):
@@ -84,7 +86,11 @@ class CatalogoCompleto:
         ]
 
 
-def _conferir_meta(meta: Any, *, pagina: int, recebidos: int) -> tuple[int, int, int]:
+def _conferir_meta(
+    meta: Any, *, pagina: int, recebidos: int,
+    max_itens: int = MAX_ITENS_CATALOGO,
+    max_paginas: int = MAX_PAGINAS_CATALOGO,
+) -> tuple[int, int, int]:
     """Aceita os aliases documentados, mas nunca calcula fim por página curta."""
     if not isinstance(meta, dict) or "proxima_url" not in meta:
         raise PaginacaoCatalogoInvalida("META")
@@ -97,7 +103,7 @@ def _conferir_meta(meta: Any, *, pagina: int, recebidos: int) -> tuple[int, int,
     paginas = (total + limite - 1) // limite if limite else 0
     if not 1 <= limite <= LIMITE_PAGINA:
         raise PaginacaoCatalogoInvalida("LIMITE")
-    if total > MAX_ITENS_CATALOGO or paginas > MAX_PAGINAS_CATALOGO:
+    if total > max_itens or paginas > max_paginas:
         raise PaginacaoCatalogoInvalida("EXCESSO")
     if meta["pagina_atual"] != pagina or pagina > max(paginas, 1):
         raise PaginacaoCatalogoInvalida("PAGINA")
@@ -184,6 +190,104 @@ def _conferir_proxima_url(
         return int(params["limite"]), loja_vinda is None
     except ValueError:
         raise PaginacaoCatalogoInvalida("URL_PARAMETROS") from None
+
+
+def consultar_catalogo_automatico(
+    config,
+    store_id: str,
+    *,
+    transporte: TransporteConsulta | None = None,
+) -> CatalogoCompleto:
+    """Lê o catálogo completo de uma loja para o worker, somente por GET.
+
+    A autorização do job é validada pelo banco antes e depois desta leitura.
+    Este leitor não cria sessão humana, não aceita rota externa e não grava
+    nada no GestãoClick nem no Supabase.
+    """
+    if not isinstance(store_id, str) or not store_id or store_id != config.store_id:
+        raise AuthorizationError("Loja fora do escopo autorizado do job.")
+    base = config.validar_conexao()
+    transport = transporte or TransporteHTTPS()
+    total_esperado = limite_efetivo = None
+    produtos: list[ProdutoCatalogo] = []
+    vistos: set[str] = set()
+    limite_solicitado = LIMITE_PAGINA
+    paginas_consultadas = 0
+    continuacoes_sem_loja = 0
+
+    for pagina in range(1, MAX_PAGINAS_CATALOGO_AUTO + 1):
+        if pagina > 1:
+            time.sleep(config.interval_seconds)
+        url = base + "/produtos?" + urlencode({
+            "loja_id": store_id, "pagina": pagina, "limite": limite_solicitado,
+        })
+        try:
+            response = transport.get(url, {
+                "access-token": config.access_token,
+                "secret-access-token": config.secret_access_token,
+                "Accept": "application/json",
+            }, min(config.timeout_seconds, 15))
+        except Exception:
+            raise GestaoClickError("O catálogo não respondeu; nenhum lote foi preparado.") from None
+        if type(response.status) is not int or response.status != 200:
+            if response.status in (401, 403):
+                raise GestaoClickError("A chave não possui permissão para ler o catálogo.")
+            if response.status == 429:
+                raise GestaoClickError("O GestãoClick limitou as consultas. Retome depois.")
+            raise GestaoClickError("A API recusou uma página do catálogo; nenhum lote foi preparado.")
+        payload = parse_json_seguro(response.body)
+        lote, recebidos, _ = _projetar(payload, pagina=pagina, max_exibidos=LIMITE_PAGINA, max_variacoes=10000)
+        total, limite, paginas = _conferir_meta(
+            payload.get("meta"), pagina=pagina, recebidos=recebidos,
+            max_itens=MAX_ITENS_CATALOGO_AUTO, max_paginas=MAX_PAGINAS_CATALOGO_AUTO,
+        )
+        if total_esperado is None:
+            total_esperado, limite_efetivo = total, limite
+        elif total != total_esperado or limite != limite_efetivo:
+            raise PaginacaoCatalogoInvalida("ALTERACAO")
+        ids = {produto.id for produto in lote}
+        if len(ids) != len(lote) or vistos.intersection(ids):
+            raise PaginacaoCatalogoInvalida("DUPLICIDADE")
+        vistos.update(ids)
+        produtos.extend(lote)
+        paginas_consultadas = pagina
+        if len(produtos) == total_esperado:
+            break
+        if pagina >= MAX_PAGINAS_CATALOGO_AUTO:
+            raise PaginacaoCatalogoInvalida("EXCESSO")
+        limite_solicitado, sem_loja = _conferir_proxima_url(
+            payload["meta"]["proxima_url"], base=base, loja=store_id,
+            pagina=pagina + 1, limite_solicitado=limite_solicitado,
+            limite_efetivo=limite,
+        )
+        if sem_loja:
+            continuacoes_sem_loja += 1
+
+    if total_esperado is None or len(produtos) != total_esperado:
+        raise PaginacaoCatalogoInvalida("CONTAGEM")
+    sem_estoque = sum(produto.estoque is None for produto in produtos)
+    soma = sum(
+        (produto.estoque for produto in produtos if produto.estoque is not None),
+        Decimal(0),
+    )
+    codigos = [produto.codigo_interno for produto in produtos if produto.codigo_interno is not None]
+    repetidos = len(codigos) - len(set(codigos))
+    compact = [{
+        "id": produto.id,
+        "codigo": produto.codigo_interno,
+        "estoque": format(produto.estoque, "f") if produto.estoque is not None else None,
+    } for produto in sorted(produtos, key=lambda item: (int(item.id), item.id))]
+    checksum = hashlib.sha256(
+        json.dumps(compact, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return CatalogoCompleto(
+        store_id, tuple(produtos), total_esperado, paginas_consultadas,
+        soma if not sem_estoque else None, sem_estoque,
+        sum(produto.codigo_interno is None for produto in produtos), repetidos,
+        sum(variation.id is None for produto in produtos for variation in produto.variacoes),
+        sum(variation.codigo is None for produto in produtos for variation in produto.variacoes),
+        checksum, continuacoes_sem_loja,
+    )
 
 
 def consultar_catalogo_completo(

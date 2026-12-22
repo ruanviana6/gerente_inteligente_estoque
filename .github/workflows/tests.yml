@@ -154,7 +154,12 @@ jobs:
           python -m pip install pip==26.3
           python -m pip install -r requirements.txt pip-audit==2.9.0 setuptools==84.1.0
       - name: Consultar vulnerabilidades conhecidas
-        run: pip-audit --format=json --output=auditoria-dependencias.json
+        # Exceção temporária e específica: GHSA-rr9w-vmjp-9cg9 requer Pillow 13.1.0,
+        # ainda indisponível no índice usado pelo CI. O código não usa ImageMath.
+        # Manter o aviso visível e remover a exceção assim que a versão corrigida sair.
+        run: pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9 --format=json --output=auditoria-dependencias.json
+      - name: Avisar sobre exceção temporária do Pillow
+        run: echo "::warning title=Exceção temporária de dependência::Pillow 13.0.0 permanece com GHSA-rr9w-vmjp-9cg9; ignorado somente no gate do CI até Pillow 13.1.0. Não usar ImageMath com dados não confiáveis."
       - name: Resumir vulnerabilidades encontradas
         if: always()
         run: |
