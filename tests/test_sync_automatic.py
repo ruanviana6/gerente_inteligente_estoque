@@ -58,22 +58,46 @@ class FakeERP:
     """Possui somente GET e captura chamadas para verificar consumo e bloqueios."""
 
     def __init__(self, rows=None):
-        """Guarda apenas linhas e erros deliberadamente fictícios."""
+        """Guarda linhas e produtos fictícios, sem qualquer dado real."""
         self.rows = [raw_line()] if rows is None else rows
+        self.products = [{
+            "id": "1001", "codigo_interno": "SKU-ESTOQUE-1",
+            "nome": "Produto fictício", "estoque": 12,
+            "variacoes": [{"id": "2001", "codigo": "SKU-ESTOQUE-1",
+                           "estoque": 12, "variacao_api_id": ""}],
+        }]
         self.calls = []
         self.after = None
         self.fail = False
+        self.fail_products = False
 
     def get(self, url, headers, timeout):
-        """Retorna um envelope completo ou uma falha simulada, sem rede."""
+        """Retorna vendas ou catálogo fictícios e captura cada GET separado."""
         self.calls.append((url, timeout))
         if self.after:
             self.after()
-        if self.fail:
-            raise RuntimeError("token-ficticio-de-teste " + SECRET + " dados-comerciais-protegidos")
         parsed = urlsplit(url)
         query = dict(parse_qsl(parsed.query))
         page = int(query["pagina"])
+        if parsed.path.endswith("/produtos"):
+            if self.fail or self.fail_products:
+                raise RuntimeError("token-ficticio-de-teste " + SECRET + " dados-comerciais-protegidos")
+            rows = self.products
+            pages = max(1, (len(rows) + 99) // 100)
+            next_url = (urlunsplit(parsed._replace(query=urlencode({**query, "pagina": str(page + 1)})))
+                        if page < pages else None)
+            meta = {
+                "pagina_atual": page, "total_paginas": pages, "total_registros": len(rows),
+                "total_registros_pagina": len(rows[(page - 1) * 100:page * 100]),
+                "limite_por_pagina": 100, "proxima_pagina": str(page + 1) if page < pages else None,
+                "proxima_url": next_url,
+            }
+            return RespostaGestaoClick(200, json.dumps({
+                "code": 200, "status": "success",
+                "data": rows[(page - 1) * 100:page * 100], "meta": meta,
+            }).encode())
+        if self.fail:
+            raise RuntimeError("token-ficticio-de-teste " + SECRET + " dados-comerciais-protegidos")
         pages = max(1, (len(self.rows) + 99) // 100)
         next_url = urlunsplit(parsed._replace(query=urlencode({**query, "pagina": str(page + 1)}))) if page < pages else None
         return RespostaGestaoClick(200, json.dumps({"code": 200, "status": "success",
@@ -96,6 +120,7 @@ class FakeAPI:
         self.authorizations = 0
         self.preview_override = {}
         self.fail_action = None
+        self.catalog_result_override = {}
 
     def run_result(self, status):
         """Devolve estado reconciliado sem inserir dados na aplicação real."""
@@ -109,6 +134,13 @@ class FakeAPI:
         assert payload["p_secret"] == SECRET
         if name == "sync_job_claim":
             return deepcopy(self.job)
+        if name == "sync_job_catalog":
+            return {
+                "status": "updated", "snapshot_id": "90000000-0000-4000-8000-000000000001",
+                "product_count": payload["p_expected_rows"],
+                "total_stock": payload["p_expected_stock"],
+                **self.catalog_result_override,
+            }
         assert name == "sync_job_step"
         assert payload["p_claim"] == CLAIM
         action = payload["p_action"]
@@ -146,9 +178,13 @@ def test_job_completo_reconcilia_reautoriza_e_preserva_cobertura_humana():
     """Uma execução faz uma janela GET, sem usuário Master ou cobertura inventada."""
     config, api, erp = setup_job()
     assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": False}
-    assert actions(api) == ["authorize", "begin", "stage", "preview", "authorize", "commit", "finish"]
-    assert len(erp.calls) == 1
+    assert actions(api) == ["authorize", "begin", "stage", "preview", "authorize", "commit", "authorize", "authorize", "finish"]
+    assert [urlsplit(url).path for url, _ in erp.calls] == ["/vendas", "/produtos"]
     assert "loja_id=loja-ficticia" in erp.calls[0][0]
+    catalog_call = next(payload for name, payload in api.calls if name == "sync_job_catalog")
+    assert catalog_call["p_expected_rows"] == 1
+    assert catalog_call["p_rows"][0]["id"] == "1001"
+    assert catalog_call["p_rows"][0]["estoque"] == "12"
     assert config.settings.service_role_key is config.settings.backend_secret is None
 
 
@@ -178,13 +214,14 @@ def test_reserva_invalida_bloqueada_antes_get(field, value):
     assert actions(api) == ["fail"]
 
 
-def test_commit_ja_concluido_retomado_sem_nova_leitura():
-    """Falha entre commit e finish não duplica registros nem requisita o ERP novamente."""
+def test_commit_ja_concluido_retomado_sem_reler_vendas():
+    """Falha após commit retoma a fotografia do catálogo sem reconsultar vendas."""
     config, api, erp = setup_job()
     api.job["completed_run"] = api.run_result("completed")
     assert executar_sincronizacao(api, config) == {"status": "completed", "resumed": True}
-    assert erp.calls == []
-    assert actions(api) == ["authorize", "finish"]
+    assert [urlsplit(url).path for url, _ in erp.calls] == ["/produtos"]
+    assert any(name == "sync_job_catalog" for name, _ in api.calls)
+    assert actions(api) == ["authorize", "authorize", "finish"]
 
 
 def test_revogacao_antes_commit_impede_promocao_e_checkpoint():
