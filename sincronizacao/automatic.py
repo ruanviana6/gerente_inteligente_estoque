@@ -6,6 +6,7 @@ import json
 import re
 import sys
 import time
+from datetime import datetime, timezone
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -14,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 from integracoes.configuration import contract_fingerprint
+from integracoes.catalog_full import consultar_catalogo_automatico
 from integracoes.gestaoclick import ContratoInvalido, GestaoClickError, TransporteConsulta, TransporteHTTPS
 from integracoes.runtime import GestaoClickReader, build_reader
 from sincronizacao.periodos import validar_periodo
@@ -172,6 +174,37 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         if not isinstance(result, dict) or result.get("status") != "completed" or result.get("finished") is not True:
             raise SyncJobError("A conclusão do checkpoint não foi confirmada.")
 
+    def sync_catalog(job: dict, completed_run: dict) -> None:
+        """Atualiza a fotografia do catálogo somente após vendas consolidadas."""
+        authorize(job)
+        catalog = consultar_catalogo_automatico(
+            config.reader.config, job["store_id"], transporte=config.reader._transport,
+        )
+        rows = catalog.linhas_snapshot()
+        if (not rows or len(rows) != catalog.total_informado or len(rows) > 1000
+                or catalog.soma_estoque is None):
+            raise SyncJobError("A fotografia completa do catálogo não pôde ser reconciliada.")
+        run_id = _uuid(completed_run.get("id"))
+        run_claim_token = _uuid(completed_run.get("claim_token"))
+        snapshot_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        result = api.sync_job_rpc("sync_job_catalog", {
+            "p_secret": config.secret,
+            "p_claim": job["claim"],
+            "p_run_id": run_id,
+            "p_run_claim_token": run_claim_token,
+            "p_snapshot_at": snapshot_at,
+            "p_expected_rows": len(rows),
+            "p_expected_stock": format(catalog.soma_estoque, "f"),
+            "p_rows": rows,
+        })
+        if (not isinstance(result, dict)
+                or result.get("status") != "updated"
+                or result.get("product_count") != len(rows)
+                or Decimal(str(result.get("total_stock"))) != catalog.soma_estoque):
+            raise SyncJobError("A fotografia do catálogo não foi confirmada pelo banco.")
+        _uuid(result.get("snapshot_id"))
+        authorize(job)
+
     try:
         raw = api.sync_job_rpc("sync_job_claim", {"p_secret": config.secret, "p_contract_hash": config.contract_hash})
         if raw is None:
@@ -186,6 +219,8 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         authorize(job)
         if job.get("completed_run") is not None:
             _validar_resultado(job["completed_run"], job, completed=True)
+            stage = "catalog"
+            sync_catalog(job, job["completed_run"])
             finish(job)
             return {"status": "completed", "resumed": True}
         stage = "read"
@@ -205,6 +240,8 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
             raise SyncJobError("O banco não confirmou a reserva do lote.")
         if run.get("status") == "completed":
             _validar_resultado(run, job, completed=True, count=len(rows), quantity=quantity)
+            stage = "catalog"
+            sync_catalog(job, run)
             finish(job)
             return {"status": "completed", "resumed": True}
         if run.get("status") not in {"staging", "previewed"}:
@@ -220,6 +257,8 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         stage = "commit"
         completed = step(job, "commit", {**control, "p_coverage_confirmed": False})
         _validar_resultado(completed, job, completed=True, count=len(rows), quantity=quantity, control=control)
+        stage = "catalog"
+        sync_catalog(job, completed)
         stage = "finish"
         finish(job)
         return {"status": "completed", "resumed": False}
