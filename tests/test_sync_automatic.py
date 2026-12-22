@@ -274,7 +274,19 @@ def test_paginas_estaveis_em_ordem_diferente():
     assert executar_sincronizacao(first, config)["status"] == "completed"
     config, second, _ = setup_job(list(reversed(rows)))
     assert executar_sincronizacao(second, config)["status"] == "completed"
-    assert first.calls == second.calls
+    def sem_instante_dinamico(calls):
+        normalizadas = []
+        for name, payload in calls:
+            copia = dict(payload)
+            copia.pop("p_snapshot_at", None)
+            normalizadas.append((name, copia))
+        return normalizadas
+
+    assert sem_instante_dinamico(first.calls) == sem_instante_dinamico(second.calls)
+    catalogo_a = next(payload for name, payload in first.calls if name == "sync_job_catalog")
+    catalogo_b = next(payload for name, payload in second.calls if name == "sync_job_catalog")
+    assert catalogo_a["p_rows"] == catalogo_b["p_rows"]
+    assert catalogo_a["p_expected_stock"] == catalogo_b["p_expected_stock"]
     stages = [payload["p_payload"] for _, payload in first.calls if payload.get("p_action") == "stage"]
     assert [len(stage["p_rows"]) for stage in stages] == [100, 100, 1]
 
