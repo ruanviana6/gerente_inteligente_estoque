@@ -47,6 +47,18 @@ def configuration_values():
     }
 
 
+
+def test_validar_configuracao_aceita_nome_anon_para_chave_jwt_legada():
+    """Compatibiliza o nome histórico SUPABASE_ANON_KEY sem aceitar chave admin."""
+    values = configuration_values()
+    values.pop("SUPABASE_PUBLISHABLE_KEY")
+    legacy_anon = "eyJhbGciOiJub25lIn0.eyJyb2xlIjoiYW5vbiJ9."
+    values["SUPABASE_ANON_KEY"] = legacy_anon
+    config = validar_configuracao(values)
+    assert config.settings.publishable_key == legacy_anon
+    assert config.settings.service_role_key is None
+
+
 def raw_line(**changes):
     """Produz uma linha sem nomes de clientes, valores financeiros ou dados reais."""
     return {"document_id": "documento-ficticio", "line_id": "linha-1", "product_id": "produto-1", "sku": "SKU-1",
