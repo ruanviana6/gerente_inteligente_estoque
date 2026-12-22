@@ -72,7 +72,7 @@ def validar_configuracao(values: Mapping[str, Any], transport: TransporteConsult
     # Limites menores por execução. Falha conserva o checkpoint e aguarda outro
     # ciclo, sem repetir a carga completa nem aguardar retries longos no mesmo job.
     reader = replace(reader, config=replace(reader.config, timeout_seconds=10, interval_seconds=1,
-                     max_attempts=1, max_pages=100, max_records=10000, max_requests=100))
+                     max_attempts=1, max_pages=100, max_records=10000, max_requests=150))
     fingerprint = contract_fingerprint(values)
     if not re.fullmatch(r"[a-f0-9]{64}", fingerprint):
         raise ValueError("A impressão do contrato é inválida.")
@@ -133,7 +133,7 @@ class _TransporteComPrazo:
         """Guarda o transporte sem criar conexão até uma leitura autorizada."""
         self.delegate, self.clock, self.deadline = delegate, clock, deadline
         self.requests = 0
-        self.max_requests = 100
+        self.max_requests = 150
 
     def get(self, url: str, headers: Mapping[str, str], timeout: float):
         """Recusa novo GET quando o orçamento termina, preservando o checkpoint."""
