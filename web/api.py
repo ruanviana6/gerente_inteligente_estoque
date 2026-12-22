@@ -228,7 +228,7 @@ class SupabaseAPI:
         return self._request("POST", "/rest/v1/rpc/" + name, payload)
 
     def sync_job_rpc(self, name: str, payload: dict) -> Any:
-        """Restringe a sincronização agendada a duas RPCs e um segredo dedicado.
+        """Restringe a sincronização agendada a três RPCs e um segredo dedicado.
 
         Não reutiliza JWT do Master, chave administrativa ou segredo de sessão.
         O banco vincula o segredo à organização e revalida a autorização em
