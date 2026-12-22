@@ -234,10 +234,17 @@ class SupabaseAPI:
         O banco vincula o segredo à organização e revalida a autorização em
         cada etapa; o cliente não permite escolher outro endpoint pelo job.
         """
-        if name not in {"sync_job_claim", "sync_job_step"} or not isinstance(payload, dict):
+        if name not in {"sync_job_claim", "sync_job_step", "sync_job_catalog"} or not isinstance(payload, dict):
             raise AuthorizationError("Operação não permitida para o agendador de sincronização.")
-        expected = ({"p_secret", "p_contract_hash"} if name == "sync_job_claim" else
-                    {"p_secret", "p_claim", "p_action", "p_payload"})
+        if name == "sync_job_claim":
+            expected = {"p_secret", "p_contract_hash"}
+        elif name == "sync_job_step":
+            expected = {"p_secret", "p_claim", "p_action", "p_payload"}
+        else:
+            expected = {
+                "p_secret", "p_claim", "p_run_id", "p_run_claim_token",
+                "p_snapshot_at", "p_expected_rows", "p_expected_stock", "p_rows",
+            }
         if set(payload) != expected:
             raise AppError("Parâmetros inválidos para sincronização agendada.")
         secret = payload["p_secret"]
@@ -246,12 +253,28 @@ class SupabaseAPI:
         if name == "sync_job_claim":
             if not isinstance(payload["p_contract_hash"], str) or not re.fullmatch(r"[a-f0-9]{64}", payload["p_contract_hash"]):
                 raise AppError("Contrato de sincronização inválido.")
-        elif (not isinstance(payload["p_claim"], str)
-              or not re.fullmatch(r"[a-f0-9-]{36}", payload["p_claim"])
-              or not isinstance(payload["p_action"], str)
-              or payload["p_action"] not in {"authorize", "begin", "stage", "preview", "commit", "finish", "fail"}
-              or not isinstance(payload["p_payload"], dict)):
-            raise AppError("Etapa de sincronização inválida.")
+        elif name == "sync_job_step":
+            if (not isinstance(payload["p_claim"], str)
+                    or not re.fullmatch(r"[a-f0-9-]{36}", payload["p_claim"])
+                    or not isinstance(payload["p_action"], str)
+                    or payload["p_action"] not in {"authorize", "begin", "stage", "preview", "commit", "finish", "fail"}
+                    or not isinstance(payload["p_payload"], dict)):
+                raise AppError("Etapa de sincronização inválida.")
+        else:
+            if (not isinstance(payload["p_claim"], str)
+                    or not re.fullmatch(r"[a-f0-9-]{36}", payload["p_claim"])
+                    or any(not isinstance(payload[key], str) or not re.fullmatch(r"[a-f0-9-]{36}", payload[key])
+                           for key in ("p_run_id", "p_run_claim_token"))
+                    or not isinstance(payload["p_snapshot_at"], str)
+                    or len(payload["p_snapshot_at"]) > 40
+                    or not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|\\+00:00)", payload["p_snapshot_at"])
+                    or type(payload["p_expected_rows"]) is not int
+                    or not 1 <= payload["p_expected_rows"] <= 1000
+                    or not isinstance(payload["p_expected_stock"], str)
+                    or not re.fullmatch(r"-?[0-9]{1,13}(?:\\.[0-9]{1,6})?", payload["p_expected_stock"])
+                    or not isinstance(payload["p_rows"], list)
+                    or len(payload["p_rows"]) != payload["p_expected_rows"]):
+                raise AppError("Lote de catálogo inválido para sincronização agendada.")
         try:
             size = len(json.dumps(payload, allow_nan=False).encode("utf-8"))
         except (ValueError, TypeError, OverflowError):
