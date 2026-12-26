@@ -66,8 +66,9 @@ período analisado, data do saldo e próxima ação. A cobertura do texto é lí
 Saldo zero, saldo desconhecido e dados desatualizados (saldo com mais de 2 dias) são situações distintas.
 Sem permissão de reposição, nenhuma quantidade sugerida aparece.
 
-**Indicadores com lista.** `selecionar_indicador` é a única definição de ruptura, risco, reposição, excesso e
-revisão; o número e a lista saem da mesma regra.
+**Indicadores com lista.** `selecionar_indicador` é a única definição de ruptura, risco, estoque baixo, reposição, excesso e
+revisão; o número e a lista saem da mesma regra. Estoque baixo é saldo conhecido que ainda cobre mais que o prazo do
+fornecedor, mas menos que o limite de 1 a 90 dias escolhido na sessão (padrão 7). Não substitui ruptura nem risco de prazo.
 
 **Atualidade das fontes** (`web/atualidade.py`). Dias de vendas sem registro contam como venda zero. Se o
 histórico termina antes do saldo, a demanda pode estar subestimada e a tela avisa (crítico acima de 3 dias).

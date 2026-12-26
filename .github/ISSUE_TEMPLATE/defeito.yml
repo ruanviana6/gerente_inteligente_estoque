@@ -1,0 +1,22 @@
+name: Defeito
+description: Algo que o gestor vê errado ou que a suíte quebrou
+title: "Defeito: "
+labels: []
+body:
+  - type: textarea
+    attributes:
+      label: O que aconteceu
+      description: Sem senha, token, planilha ou nome de cliente.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: O que deveria acontecer
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Como reproduzir
+      description: Com dado fictício ou com o passo da tela, sem colar resposta bruta da API.
+    validations:
+      required: true

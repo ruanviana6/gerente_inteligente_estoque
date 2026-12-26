@@ -1,4 +1,43 @@
+# Operação autônoma do agente
+
+Esta seção manda na forma de trabalhar. O histórico abaixo continua valendo. Se uma autorização antiga conflitar com a regra permanente, vale esta seção.
+
+## Pode fazer sem pedir de novo
+
+- Ler o repositório, a documentação e a CI.
+- Criar branch, corrigir defeito, refatorar sem mudar regra de negócio e adicionar teste.
+- Rodar `python scripts/verificar_agente.py` e os testes do CI.
+- Se um teste falhar, ler o erro, corrigir a causa e enviar outro commit. Não apague o teste para a suíte passar.
+- Abrir pull request para `implementacao/web-supabase` com o modelo em `.github/PULL_REQUEST_TEMPLATE.md`.
+
+## Não pode
+
+- Publicar em produção (merge em `implementacao/web-supabase`) sem a tarefa atual pedir a publicação e sem a CI verde, inclusive a verificação da versão quando o fluxo existir.
+- Gravar token, senha ou segredo em código, teste, log, commit ou argumento de comando.
+- Escrever no GestãoClick. O cliente em `integracoes/gestaoclick.py` só faz GET. `GESTAOCLICK_ENABLED` nasce falso e só libera consulta.
+- Ligar `integracoes/flags.py`. Escrita de pedido, emissão de nota e alteração de estoque ou cadastro no ERP permanecem desligadas no código, sem variável de ambiente.
+- Migração irreversível, exclusão de dado real, troca de Secrets, conta Master ou política de acesso.
+- Tratar cenário fictício como número da loja.
+
+## Comandos
+
+Estão em [docs/COMANDOS.md](docs/COMANDOS.md). Atalho: `python scripts/verificar_agente.py`.
+
+## Onde está o resto
+
+Não copie estas páginas para outro arquivo.
+
+| Assunto | Onde |
+|---|---|
+| Regras de cálculo e alerta | [docs/regras-de-negocio.md](docs/regras-de-negocio.md) |
+| Contrato e ativação da API | [docs/CONTRATO_GESTAOCLICK.md](docs/CONTRATO_GESTAOCLICK.md), [docs/ATIVACAO_GESTAOCLICK.md](docs/ATIVACAO_GESTAOCLICK.md) |
+| Sincronização | [docs/SINCRONIZACAO_AUTOMATICA.md](docs/SINCRONIZACAO_AUTOMATICA.md) |
+| Publicação e volta atrás | [docs/PUBLICACAO.md](docs/PUBLICACAO.md), [docs/ROLLBACK.md](docs/ROLLBACK.md) |
+| O que o GitHub ainda pede ao dono | [docs/PERMISSOES_GITHUB.md](docs/PERMISSOES_GITHUB.md) |
+| Fila técnica | [docs/BACKLOG_TECNICO.md](docs/BACKLOG_TECNICO.md) |
+
 ## Diretriz atual: somente vendas de produtos e prévia segura de catálogo
+
 
 O usuário desativou PDV/vendas de balcão na operação atual. A prévia de vendas
 e o conector de sincronização recusam `tipo=vendas_balcao`; não reintroduzir
