@@ -34,7 +34,7 @@ def main():
                     for visao, evidencia in (("Clientes", "Volume de compras diminuiu"), ("Cidades", "Demanda da cidade diminuiu"),
                                               ("Produtos Juntos", "Produtos comprados no mesmo pedido")):
                         pagina.get_by_role("radiogroup", name="Visão comercial").get_by_text(visao, exact=True).click()
-                        expect(pagina.get_by_text(evidencia, exact=True)).to_be_visible(timeout=30000)
+                        expect(pagina.get_by_test_id("stMetricLabel").get_by_text(evidencia, exact=True)).to_be_visible(timeout=30000)
                         aguardar_tela(pagina)
                         assert pagina.get_by_test_id("stException").count() == 0
                         nome = f"comercial-{visao.lower().replace(' ', '-')}-{largura}"

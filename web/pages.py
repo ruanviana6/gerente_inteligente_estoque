@@ -15,17 +15,29 @@ import pandas as pd
 import streamlit as st
 
 from dados import hoje_local
-from motor import somar_valores_financeiros
 from reposicao.apresentacao import projetar_painel
 from reposicao.embalagens import ler_embalagens
+from web.alertas_produto import estado_saldo
 from web.downloads import csv_export
-from web.errors import AuthorizationError
+from web.errors import AppError, AuthenticationError, AuthorizationError
+from web.gestor_ui import bloco_previsao, etiquetas_saldo, render_atualidade
 from web.insights import gerar_insights
+from web.real_batch_replenishment_page import quadro_reposicao_real_controls
+from web.real_catalog_stock_page import real_catalog_controls
+from web.real_manual_replenishment_page import reposicao_real_manual_controls
+from web.real_replenishment_triage import real_triage_controls
+from web.real_store_selector import escolher_loja_real
 from web.reports import filtrar_relatorio
+from web.rotulos import tabela_legivel
 from web.theme import metric_card, page_header, status_badge, surface
 
 PERMISSOES = {
-    "dashboard.view": "Painel e insights",
+    "shipping.manage": "Separar e despachar pedidos",
+    "dashboard.view": "Visão Geral e insights",
+    "fiscal.view": "Visualizar solicitações fiscais",
+    "fiscal.create_request": "Criar solicitações fiscais DEMO",
+    "fiscal.approve_pending": "Autorizar pedidos Em andamento",
+    "fiscal.audit": "Consultar auditoria fiscal",
     "inventory.view": "Estoque e histórico",
     "inventory.export": "Exportar estoque",
     "replenishment.view": "Sugestões de reposição",
@@ -44,33 +56,14 @@ PERMISSOES = {
 }
 
 COLUNAS_ESTOQUE = [
-    "codigo", "nome", "estoque", "venda_media_diaria", "cobertura_dias", "status",
+    "codigo", "nome", "categoria", "estoque", "venda_media_diaria", "cobertura_dias", "status",
 ]
 COLUNAS_REPOSICAO = [
-    "fornecedor", "codigo", "nome", "status", "estoque", "reservas", "pedidos_pendentes",
+    "fornecedor", "codigo", "nome", "categoria", "status", "estoque", "reservas", "pedidos_pendentes",
     "venda_media_diaria", "cobertura_dias", "prazo_entrega_dias", "estoque_seguranca",
     "ponto_pedido", "posicao_estoque", "estoque_alvo", "risco_prazo", "quantidade_sugerida",
     "demanda_estimavel", "requer_revisao", "aviso_qualidade",
 ]
-ROTULOS = {
-    "codigo": "SKU", "nome": "Produto", "fornecedor": "Fornecedor", "status": "Situação",
-    "estoque": "Estoque (un.)", "venda_media_diaria": "Demanda/dia", "cobertura_dias": "Cobertura (dias)",
-    "prazo_entrega_dias": "Prazo (dias)", "risco_prazo": "Risco antes da entrega",
-    "aviso_qualidade": "Qualidade do histórico", "custo_unitario": "Custo unitário (R$)",
-    "capital_estoque": "Capital a custo (R$)", "quantidade_sugerida": "Sugestão (un.)",
-    "pedidos_pendentes": "Pendentes (un.)", "reservas": "Reservas (un.)",
-    "estoque_seguranca": "Segurança (un.)", "ponto_pedido": "Ponto de pedido",
-    "posicao_estoque": "Posição (un.)", "estoque_alvo": "Alvo (un.)",
-    "demanda_estimavel": "Demanda estimável", "requer_revisao": "Requer revisão",
-    "media_longa": "Média de 90 dias", "tendencia": "Tendência", "classe_abc": "ABC a custo",
-    "dias_sem_venda": "Dias sem venda", "display_name": "Nome", "role": "Perfil",
-    "active": "Conta ativa", "user_id": "Identificador", "created_at": "Registrado em",
-    "snapshot_date": "Data do estoque", "period_start": "Início do histórico",
-    "period_end": "Fim do histórico", "source": "Origem", "action": "Ação",
-    "quantidade": "Quantidade (un.)", "observacao": "Observação",
-    "previsao_30": "Demanda em 30 dias", "caixas": "Caixas sugeridas", "unidades": "Unidades sugeridas",
-    "solicitar_ate": "Solicitar até", "chegada": "Chegada estimada",
-}
 TONS_STATUS = {"Ruptura": "danger", "Crítico": "danger", "Baixo": "warning",
                "Excesso": "warning", "Parado": "info", "Saudável": "success"}
 
@@ -128,8 +121,7 @@ def _tabela(tabela: pd.DataFrame, colunas: list[str] | None = None, *, key: str,
                                 step=1, key=chave)
         inicio = (pagina - 1) * tamanho
     fatia = exibida.iloc[inicio:inicio + tamanho]
-    st.dataframe(fatia, hide_index=True, width="stretch",
-                 column_config={c: ROTULOS.get(c, c.replace("_", " ").capitalize()) for c in fatia},
+    tabela_legivel(fatia, hide_index=True, width="stretch",
                  key=key)
     if total:
         st.caption(f"Exibindo {inicio + 1}–{min(inicio + tamanho, total)} de {total} registros.")
@@ -164,8 +156,9 @@ def _carregar(servico: Any, modulo: str, contexto: Any) -> dict | None:
         dados = servico.load_inventory(modulo)
     _validar_contexto(contexto, dados.get("_access_context"))
     _origem(dados)
+    render_atualidade(dados.get("metadata"))
     if dados["panel"].empty:
-        st.info("Ainda não há produtos. Um usuário com permissão de importação pode carregar os CSVs.")
+        st.info("Ainda faltam dados de estoque e vendas para calcular os indicadores. Confira os saldos disponíveis acima ou veja os produtos que precisam de atenção em Reposição Inteligente.")
         return None
     return dados
 
@@ -196,61 +189,24 @@ def _flash(painel: pd.DataFrame, contexto: Any) -> None:
                           key="insight_acao", type="primary")
 
 
+def _produto_em_foco(codigos: Any, chave: str) -> None:
+    """Pré-seleciona o produto vindo de um alerta, uma única vez, se ele existir na lista."""
+    foco = st.session_state.pop("_produto_foco", None)
+    if foco is not None and foco in set(codigos):
+        st.session_state[chave] = foco
+
+
 def _painel(servico: Any, contexto: Any) -> None:
-    """Organiza KPIs, prioridades e insights sem executar novamente o motor."""
-    page_header("Visão geral", "O que merece atenção no estoque agora.")
-    dados = _carregar(servico, "dashboard.view", contexto)
-    if dados is None:
-        return
-    painel = dados["panel"]
-    colunas = st.columns(4 if contexto.can("replenishment.view") else 3, gap="small", wrap=True)
-    with colunas[0]:
-        metric_card("Produtos", len(painel), key="flatter_kpi_produtos", note="No catálogo atual", width="stretch")
-    with colunas[1]:
-        metric_card("Em ruptura", int(painel["status"].eq("Ruptura").sum()),
-                    key="flatter_kpi_ruptura", tone="danger", note="Saldo observado igual a zero", width="stretch")
-    with colunas[2]:
-        metric_card("Risco antes da entrega", int(painel["risco_prazo"].sum()),
-                    key="flatter_kpi_risco", tone="warning", note="Conferir prazo do fornecedor", width="stretch")
-    if contexto.can("replenishment.view"):
-        with colunas[3]:
-            metric_card("Produtos com sugestão", int(painel["quantidade_sugerida"].gt(0).sum()),
-                        key="flatter_kpi_sugestoes", tone="brand", note="Revisão humana necessária", width="stretch")
-    if contexto.can("finance.view"):
-        parados = painel.loc[painel["status"].isin(["Parado", "Excesso"]), "capital_estoque"]
-        colunas_financeiras = st.columns(2, gap="small", wrap=True)
-        with colunas_financeiras[0]:
-            metric_card("Capital conhecido em estoque", _moeda(somar_valores_financeiros(painel["capital_estoque"])),
-                        key="flatter_kpi_capital", width="stretch", note="A custo informado, não receita")
-        with colunas_financeiras[1]:
-            metric_card("Capital em parados/excesso", _moeda(0.0 if parados.empty else somar_valores_financeiros(parados)),
-                        key="flatter_kpi_excesso", width="stretch", note="Somente custos conhecidos")
-        if painel["capital_estoque"].isna().any():
-            st.caption("Capital parcial: há custos ausentes ou não calculáveis.")
-    _flash(painel, contexto)
-    if contexto.can("inventory.view"):
-        with surface("flatter_prioridades"):
-            st.subheader("Prioridades de hoje")
-            with st.container(horizontal=True, wrap=True, gap="small"):
-                st.button("Conferir rupturas", on_click=_navegar, args=("Estoque", "ruptura"),
-                          key="prioridade_ruptura", icon=":material/error_outline:")
-                st.button("Conferir risco no prazo", on_click=_navegar, args=("Estoque", "risco"),
-                          key="prioridade_risco", icon=":material/schedule:")
-                st.button("Revisar qualidade dos dados", on_click=_navegar, args=("Estoque", "qualidade"),
-                          key="prioridade_qualidade", icon=":material/fact_check:")
-            _tabela(painel.head(12), COLUNAS_ESTOQUE, key="painel_prioridades", paginar=False)
-    with surface("flatter_situacoes"):
-        st.subheader("Situação do estoque")
-        st.bar_chart(painel["status"].value_counts().rename("Produtos"), horizontal=True, height=260)
-    if painel["requer_revisao"].any():
-        st.warning("Há histórico insuficiente ou disponibilidade incerta. Confira as limitações antes de decidir.")
+    """Reutiliza a página inicial com leitura exclusiva dos resumos prontos."""
+    from web.dashboard_page import visao_geral
+    visao_geral(servico, contexto)
 
 
 def _filtros(painel: pd.DataFrame, prefixo: str) -> tuple[pd.DataFrame, dict]:
     """Mantém busca direta e filtros visíveis, sem alterar o conjunto recebido."""
     estados = sorted(painel["status"].unique().tolist())
     with surface("flatter_filtros_" + prefixo):
-        busca = st.text_input("Buscar por nome ou SKU", key=prefixo + "_busca", max_chars=120,
+        busca = st.text_input("Buscar por nome, categoria ou código do produto", key=prefixo + "_busca", max_chars=120,
                               placeholder="Digite o código ou o nome do produto").strip()
         status = st.multiselect("Situações", estados, default=estados, key=prefixo + "_status")
         opcoes = {"": "Todos os produtos", "ruptura": "Em ruptura", "risco": "Risco antes da entrega",
@@ -266,8 +222,12 @@ def _filtros(painel: pd.DataFrame, prefixo: str) -> tuple[pd.DataFrame, dict]:
                   key=prefixo + "_limpar")
     vista = painel.loc[painel["status"].isin(status)].copy()
     if busca:
-        vista = vista.loc[vista["codigo"].str.contains(busca, case=False, regex=False)
-                          | vista["nome"].str.contains(busca, case=False, regex=False)]
+        encontrado = (vista["codigo"].str.contains(busca, case=False, regex=False)
+                      | vista["nome"].str.contains(busca, case=False, regex=False))
+        if "categoria" in vista:
+            encontrado = encontrado | vista["categoria"].fillna("").str.contains(
+                busca, case=False, regex=False)
+        vista = vista.loc[encontrado]
     if filtro == "ruptura":
         vista = vista.loc[vista["status"].eq("Ruptura")]
     elif filtro == "risco":
@@ -279,10 +239,13 @@ def _filtros(painel: pd.DataFrame, prefixo: str) -> tuple[pd.DataFrame, dict]:
 
 def _estoque(servico: Any, contexto: Any) -> None:
     """Apresenta catálogo paginado e calcula séries somente quando solicitadas."""
-    page_header("Estoque e histórico", "Encontre o produto e confira a memória dos indicadores.")
+    page_header("Estoque e histórico", "Consulte a quantidade de cada produto e a data do saldo.")
+    real_catalog_controls(servico, contexto)
     dados = _carregar(servico, "inventory.view", contexto)
     if dados is None:
         return
+    if st.session_state.get("_produto_foco") in set(dados["panel"]["codigo"]):
+        _limpar_filtros("estoque")
     vista, _ = _filtros(dados["panel"], "estoque")
     colunas = COLUNAS_ESTOQUE + (["custo_unitario", "capital_estoque"] if contexto.can("finance.view") else [])
     _tabela(vista, colunas, key="estoque_tabela")
@@ -292,14 +255,22 @@ def _estoque(servico: Any, contexto: Any) -> None:
         st.info("Nenhum produto corresponde aos filtros.")
         return
     opcoes = vista.set_index("codigo")["nome"].to_dict()
-    codigo = st.selectbox("Produto", list(opcoes), format_func=lambda sku: f"{sku} · {opcoes[sku]}")
+    _produto_em_foco(opcoes, "estoque_produto")
+    codigo = st.selectbox("Produto", list(opcoes), format_func=lambda sku: f"{sku} · {opcoes[sku]}",
+                          key="estoque_produto")
     item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
     with surface("flatter_produto"):
         st.subheader(str(item["nome"]))
-        st.caption(f"SKU {codigo}")
+        st.caption(f"Código do produto: {codigo}" + (f" · Categoria: {item['categoria']}" if "categoria" in item.index and pd.notna(item["categoria"]) else ""))
         status_badge(str(item["status"]), tone=TONS_STATUS.get(str(item["status"]), "neutral"))
         if item["risco_prazo"]:
             status_badge("Risco antes da entrega", tone="danger")
+        try:
+            saldo_dia = pd.Timestamp(dados["metadata"]["snapshot_date"]).date()
+        except (KeyError, ValueError, TypeError):
+            saldo_dia = None
+        estado, velho = estado_saldo(item["estoque"], saldo_dia, hoje_local().date())
+        etiquetas_saldo(estado, velho)
         colunas = st.columns(4, gap="small", wrap=True)
         with colunas[0]:
             metric_card("Estoque", int(item["estoque"]), key="flatter_detalhe_estoque", width="stretch")
@@ -316,6 +287,8 @@ def _estoque(servico: Any, contexto: Any) -> None:
             st.warning(str(item["aviso_qualidade"]))
         if contexto.can("replenishment.view"):
             _explicar_reposicao(item)
+            if saldo_dia is not None:
+                bloco_previsao(dados, item, saldo_dia, True)
         if contexto.can("trends.view"):
             st.write("Tendência:", item["tendencia"])
             if contexto.can("finance.view"):
@@ -323,7 +296,7 @@ def _estoque(servico: Any, contexto: Any) -> None:
     if st.toggle("Mostrar gráficos do produto", value=False, key="estoque_graficos"):
         _graficos_produto(dados, codigo)
     else:
-        st.caption("Ative os gráficos para consultar as vendas e os snapshots deste produto.")
+        st.caption("Ative os gráficos para consultar as vendas e o histórico de estoque deste produto.")
 
 
 def _graficos_produto(dados: dict, codigo: str) -> None:
@@ -337,9 +310,9 @@ def _graficos_produto(dados: dict, codigo: str) -> None:
         st.bar_chart(historico, height=240)
     fotos = dados["snapshots"]
     fotos = fotos.loc[fotos["codigo"].eq(codigo)].sort_values("data")
-    st.markdown("**Snapshots registrados**")
+    st.markdown("**Histórico de saldos de estoque**")
     if fotos.empty:
-        st.info("Ainda não há snapshots deste produto.")
+        st.info("Ainda não há registros de estoque para este produto.")
     else:
         st.scatter_chart(fotos, x="data", y="estoque", height=240)
     st.caption("Cada ponto é uma observação de estoque. Intervalos sem foto não comprovam disponibilidade; "
@@ -348,7 +321,7 @@ def _graficos_produto(dados: dict, codigo: str) -> None:
 
 def _explicar_reposicao(item: pd.Series) -> None:
     """Mostra a fórmula auditada e seus valores sem criar compra automática."""
-    st.markdown("**Memória do cálculo de reposição**")
+    st.markdown("**Como calculamos a reposição deste produto**")
     st.metric("Sugestão (un.)", int(item["quantidade_sugerida"]) if item["demanda_estimavel"] else "Revisar dados")
     st.write(f"Posição = estoque {int(item['estoque'])} + pendentes {int(item['pedidos_pendentes'])} "
              f"− reservas {int(item['reservas'])} = {int(item['posicao_estoque'])} unidades.")
@@ -364,12 +337,35 @@ def _explicar_reposicao(item: pd.Series) -> None:
 
 
 def _reposicao(servico: Any, contexto: Any) -> None:
+    """Integra ações à reposição, sem conceder leitura de estoque ao registrador."""
+    areas = []
+    if contexto.can("replenishment.view"):
+        areas.append("Planejamento")
+    if contexto.can("decisions.write"):
+        areas.append("Acompanhamento de Ações")
+    if not areas:
+        raise AuthorizationError("Seu acesso não permite consultar reposição.")
+    area = st.radio("Área da reposição", areas, horizontal=True, key="reposicao_area")
+    if area == "Acompanhamento de Ações":
+        _decisoes(servico, contexto)
+    else:
+        _planejamento_reposicao(servico, contexto)
+
+
+def _planejamento_reposicao(servico: Any, contexto: Any) -> None:
     """Apresenta ciclos explicáveis sem depender de fornecedores ou alterar o ERP."""
     page_header("Reposição Inteligente", "Planeje solicitações à indústria com revisão humana.")
+    if contexto.profile.role == "Master" and contexto.can("integrations.manage"):
+        loja_real = escolher_loja_real(servico.auth)
+        quadro_reposicao_real_controls(servico, contexto, loja_real)
+        reposicao_real_manual_controls(servico, contexto, loja_real)
+        real_triage_controls(servico, contexto, loja_real)
     modulo = "replenishment.view" if contexto.can("replenishment.view") else "trends.view"
     dados = _carregar(servico, modulo, contexto)
     if dados is None:
         return
+    if st.session_state.get("_produto_foco") in set(dados["panel"]["codigo"]):
+        _limpar_filtros("reposicao")
     vista, filtros = _filtros(dados["panel"], "reposicao")
     if not contexto.can("replenishment.view"):
         st.caption("Sua conta possui acesso às tendências, sem permissão para consultar sugestões de reposição.")
@@ -387,35 +383,23 @@ def _reposicao(servico: Any, contexto: Any) -> None:
     ciclo = st.radio("Ciclo de reposição", [config["cycle_primary"], config["cycle_alternative"]], horizontal=True)
     espera = st.selectbox("Quando solicitar", [0, config["cycle_primary"], config["cycle_alternative"]],
                          format_func=lambda n: "Hoje" if n == 0 else f"Em {n} dias")
-    aceitar = st.checkbox("Revisei as limitações do histórico e aceito uma estimativa com disponibilidade incerta.")
+    aceitar = st.checkbox("Revisei as limitações do histórico e aceito uma estimativa com disponibilidade incerta.", key="reposicao_aceitar_incerteza")
     projecao = projetar_painel(vista, regras, referencia, ciclo, espera, aceitar)
-    previsoes = projecao["previsao_30"].dropna()
-    caixas = projecao["caixas"].dropna()
-    colunas = st.columns(3, gap="small", wrap=True)
-    with colunas[0]:
-        metric_card("Demanda em 30 dias", f"{previsoes.sum():.1f}" if not previsoes.empty else "Não calculável",
-                    key="flatter_demanda_30", note="Soma parcial dos produtos estimáveis", width="stretch")
-    with colunas[1]:
-        metric_card("Caixas estimadas", int(caixas.sum()) if not caixas.empty else "Não calculável",
-                    key="flatter_caixas", note=f"Referência habitual: {config['reference_boxes']} caixas", width="stretch")
-    with colunas[2]:
-        metric_card("Itens com risco", int(projecao["risco"].sum()), key="flatter_risco_ciclo", tone="warning", width="stretch")
     st.caption("A referência de caixas não é um limite de capacidade. Pendências sem data confirmada não entram na projeção.")
-    tabela = projecao.copy()
-    for campo in ("previsao_30", "caixas", "unidades", "solicitar_ate"):
-        tabela[campo] = tabela[campo].map(lambda valor: "Não calculável" if pd.isna(valor) else str(valor))
-    colunas_tabela = ["codigo", "nome", "estoque", "status", "previsao_30", "caixas", "unidades", "solicitar_ate", "observacao"]
-    if contexto.can("trends.view"):
-        colunas_tabela.insert(4, "tendencia")
-    _tabela(tabela, colunas_tabela, key="reposicao_tabela")
+    from web.quadro_geral_ui import render_quadro_urgencia
+
+    render_quadro_urgencia(servico, contexto, dados, vista, projecao, regras, referencia, ciclo, aceitar)
     if not projecao.empty:
         opcoes = vista.set_index("codigo")["nome"].to_dict()
+        _produto_em_foco(opcoes, "reposicao_produto")
         codigo = st.selectbox("Produto para conferir a sugestão", list(opcoes),
-                              format_func=lambda sku: f"{sku} · {opcoes[sku]}")
-        with st.expander("Por que sugeriu?", expanded=False):
-            item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
+                              format_func=lambda sku: f"{sku} · {opcoes[sku]}", key="reposicao_produto")
+        item = vista.loc[vista["codigo"].eq(codigo)].iloc[0]
+        etiquetas_saldo(*estado_saldo(item["estoque"], referencia, hoje_local().date()))
+        with st.expander("Por que sugeriu?", expanded=st.session_state.pop("_expandir_sugestao", False)):
             _explicar_reposicao(item)
-            st.write(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]])
+            bloco_previsao(dados, item, referencia, True)
+            tabela_legivel(projecao.loc[projecao["codigo"].eq(codigo), ["necessidade_liquida", "chegada", "ruptura", "observacao"]], hide_index=True)
             if item["requer_revisao"]:
                 st.warning(str(item["aviso_qualidade"]))
     if contexto.can("replenishment.export"):
@@ -475,14 +459,46 @@ def _tendencias(servico: Any, contexto: Any) -> None:
 
 
 def _relatorios(servico: Any, contexto: Any) -> None:
-    """Gera somente o mês solicitado, sem guardar relatório ou bytes na sessão."""
-    page_header("Relatório mensal", "Fechamento confiável, comparação explicável e acesso controlado.")
+    """Central de relatórios no layout Stitch com fechamento mensal real."""
+    page_header("Relatórios", "Exportação gerencial, fechamento mensal e histórico auditável.")
+    # Grade de 5 cards Stitch (redirecionam ou preparam o relatório real)
+    r_c1, r_c2, r_c3 = st.columns(3, gap="small")
+    cards_topo = [
+        (r_c1, "COMERCIAL", "Produtos mais vendidos", "Ranking por volume e participação no período.", "Inteligência Comercial", "rel_card_vendas"),
+        (r_c2, "INTELIGÊNCIA", "Giro e Curva ABC", "Classificação A/B/C com giro de estoque e projeção.", "Inteligência Comercial", "rel_card_abc"),
+        (r_c3, "RISCO", "Produtos em risco de ruptura", "Itens críticos ou saldo zero com impacto imediato.", "Reposição Inteligente", "rel_card_ruptura"),
+    ]
+    for col, tag, titulo, desc, destino, chave in cards_topo:
+        with col:
+            with surface(chave):
+                st.caption(tag)
+                st.markdown(f"**{titulo}**")
+                st.caption(desc)
+                if st.button("Abrir visão", key=f"btn_{chave}", type="primary", width="stretch"):
+                    st.session_state["_pagina"] = destino
+                    st.rerun()
+    r_c4, r_c5, _ = st.columns(3, gap="small")
+    cards_base = [
+        (r_c4, "COMPRAS", "Recomendações de reposição", "Quantidades sugeridas em caixas e data limite.", "Reposição Inteligente", "rel_card_rep"),
+        (r_c5, "OPERAÇÃO", "Histórico de expedição", "Pedidos separados, despachados e eventuais atrasos.", "Expedição", "rel_card_exp"),
+    ]
+    for col, tag, titulo, desc, destino, chave in cards_base:
+        with col:
+            with surface(chave):
+                st.caption(tag)
+                st.markdown(f"**{titulo}**")
+                st.caption(desc)
+                if st.button("Abrir visão", key=f"btn_{chave}", width="stretch"):
+                    st.session_state["_pagina"] = destino
+                    st.rerun()
+    st.subheader("Relatório mensal")
+    st.markdown("### Fechamento mensal")
     anterior = hoje_local().replace(day=1) - pd.Timedelta(days=1)
     # A data fica fora de um formulário: preparar CSV deve receber também uma
     # alteração de mês que ainda não foi usada para visualizar o relatório.
     with surface("relatorio_filtros"):
         mes = st.date_input("Mês de referência", value=anterior.date(), max_value=anterior.date()).replace(day=1)
-        st.caption("Exige histórico completo do período e fotografia de estoque no último dia do mês.")
+        st.caption("O fechamento usa as vendas do mês completo e o saldo registrado no último dia do mês.")
         gerar = st.button("Gerar relatório", type="primary")
     # O botão de exportação é independente do resultado momentâneo do formulário.
     # Assim seu clique continua disponível no rerun, sem reter relatório ou CSV.
@@ -522,7 +538,7 @@ def _relatorios(servico: Any, contexto: Any) -> None:
                 _tabela(pd.DataFrame(relatorio[chave]), key="relatorio_" + chave, paginar=False)
     if contexto.can("finance.view") and "financeiro" in relatorio:
         financeiro = relatorio["financeiro"]
-        st.subheader("Indicadores a custo")
+        st.subheader("Valor do estoque pelo preço de custo")
         colunas_financeiras = st.columns(2, gap="small", wrap=True)
         with colunas_financeiras[0]:
             metric_card("Capital em estoque no fechamento", _moeda(financeiro.get("capital_estoque")),
@@ -559,19 +575,20 @@ def _importacao(servico: Any, contexto: Any) -> None:
             with st.spinner("Validando os arquivos e gravando o lote no Supabase…"):
                 servico.import_csv(produtos.getvalue(), vendas.getvalue(), foto, inicio, fim)
             st.success("Importação concluída no Supabase. O histórico foi preservado.")
+            if _perfil(contexto, "role") == "Master" and contexto.can("dashboard.view") and contexto.can("replenishment.view"):
+                try:
+                    with st.spinner("Preparando prioridades para a Visão Geral…"):
+                        servico.refresh_dashboard()
+                except (AuthorizationError, AuthenticationError):
+                    raise
+                except (AppError, ValueError):
+                    st.warning("O lote foi salvo. Abra a Visão Geral e use Atualizar indicadores para concluir o cálculo.")
+
     if contexto.can("inventory.view") and st.button("Consultar histórico de importações"):
         dados = servico.load_inventory("inventory.view")
         _validar_contexto(contexto, dados.get("_access_context"))
         _tabela(pd.DataFrame(dados.get("imports", [])), key="importacoes_historico", paginar=False)
-    if _perfil(contexto, "role") == "Master":
-        with st.expander("Carregar dados fictícios para validação"):
-            st.caption("Cria um lote demonstrativo nesta organização. Não consulta o ERP.")
-            referencia = st.date_input("Data da demonstração", value=hoje, max_value=hoje)
-            confirmar = st.checkbox("Autorizo substituir a referência operacional por este lote fictício.")
-            if st.button("Importar demonstração fictícia", disabled=not confirmar):
-                with st.spinner("Preparando o lote fictício…"):
-                    servico.import_demo(referencia, referencia - pd.Timedelta(days=119), referencia)
-                st.success("Lote fictício importado. Abra o painel para analisar os resultados.")
+
 
 
 def _parametros(servico: Any, contexto: Any) -> None:
@@ -768,20 +785,73 @@ def _redefinir_usuario(servico: Any, usuarios: list[dict]) -> None:
                 st.success("Acesso redefinido. A senha temporária vence em 24 horas e exige troca no próximo acesso.")
 
 
+ADMIN_PERMISSIONS = frozenset({"inventory.import", "parameters.edit", "integrations.manage", "audit.view", "fiscal.audit", "fiscal.manage"})
+
+
 def _administracao(servico: Any, contexto: Any) -> None:
+    """Agrupa configurações preservando o acesso granular de usuários não Master."""
+    from web.fiscal_service import FiscalService
+    from web.integration_page import integracoes
+
+    page_header("Administração", "Configurações e operações disponíveis para suas permissões.",
+                key="flatter_page_header_admin")
+    master = _perfil(contexto, "role") == "Master"
+    from web.commercial_page import _armazenamento
+
+    opcoes = {}
+    if master and contexto.can("integrations.manage"):
+        opcoes["Integrações"] = integracoes
+    if master:
+        opcoes["Usuários e permissões"] = _usuarios_e_permissoes
+    if contexto.can("parameters.edit"):
+        opcoes["Regras de Reposição"] = _parametros
+    if contexto.can("inventory.import"):
+        opcoes["Importação CSV"] = _importacao
+    extras = {}
+    if master and contexto.can("commercial.view"):
+        extras["Armazenamento e modelos"] = _armazenamento
+    if master and contexto.can("reports.manage"):
+        extras["Relatórios por e-mail"] = None
+    if contexto.can("audit.view"):
+        extras["Auditoria"] = _auditoria
+    if master and contexto.can("fiscal.manage"):
+        extras["Configuração fiscal"] = None
+    if contexto.can("fiscal.audit"):
+        extras["Auditoria fiscal"] = None
+    todas = opcoes | extras
+    if not todas:
+        raise AuthorizationError("Nenhuma área administrativa foi autorizada.")
+    if st.session_state.get("admin_area") not in todas:
+        st.session_state["admin_area"] = next(iter(todas))
+    area = st.radio("Área administrativa", list(todas), horizontal=True, key="admin_area")
+    opcoes = todas
+    if opcoes[area] is not None:
+        opcoes[area](servico, contexto)
+    elif area == "Relatórios por e-mail":
+        _configurar_relatorios(servico, servico.admin_list_users())
+    elif area == "Configuração fiscal":
+        st.info(
+            "Os cenários simulados foram retirados da operação. "
+            "A consulta real de vendas e NF-e está na aba Automação / Notas Fiscais. "
+            "Cadastro real só será liberado após homologação fiscal e proteção contra duplicidade."
+        )
+    else:
+        fiscal = FiscalService(servico.auth)
+        registros = fiscal.auditar()
+        _tabela(pd.DataFrame(registros), key="admin_fiscal_requests")
+        if registros:
+            alvo = st.selectbox("Solicitação fiscal para auditoria", [r['id'] for r in registros], index=None)
+            if alvo and st.button("Consultar transições fiscais"):
+                _tabela(pd.DataFrame(fiscal.historico(alvo)), key="admin_fiscal_events")
+
+
+def _usuarios_e_permissoes(servico: Any, contexto: Any) -> None:
     """Carrega apenas a área administrativa escolhida, mantendo o acesso Master."""
-    page_header("Administração", "Usuários, permissões e rotina mensal sob controle do Master.")
+    st.subheader("Usuários e permissões")
     if _perfil(contexto, "role") != "Master":
         st.error("A administração de usuários é restrita ao Master.")
         return
-    areas = ["Usuários e permissões"]
-    if contexto.can("reports.manage"):
-        areas.append("Relatórios por e-mail")
-    area = st.radio("Área administrativa", areas, horizontal=True, key="admin_area")
     usuarios = servico.admin_list_users()
-    if area == "Relatórios por e-mail":
-        _configurar_relatorios(servico, usuarios)
-        return
     _tabela(pd.DataFrame(usuarios), ["display_name", "email", "role", "active"], key="admin_usuarios")
     if not (contexto.can("users.manage") and contexto.can("permissions.manage")):
         st.info("A gestão de acessos exige as permissões administrativas do Master.")
@@ -839,12 +909,8 @@ def _auditoria(servico: Any, contexto: Any) -> None:
 
 
 PAGES = {
-    "Painel": ("dashboard.view", _painel),
+    "Visão Geral": ("dashboard.view", _painel),
     "Estoque": ("inventory.view", _estoque),
     "Reposição Inteligente": ("replenishment.view", _reposicao),
     "Relatórios": ("reports.view", _relatorios),
-    "Importação": ("inventory.import", _importacao),
-    "Regras de Reposição": ("parameters.edit", _parametros),
-    "Acompanhamento de Ações": ("decisions.write", _decisoes),
-    "Auditoria": ("audit.view", _auditoria),
 }

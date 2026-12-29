@@ -18,10 +18,15 @@ class Insight:
     texto: str
     explicacao: str
     prioridade: int = 5
+    codigo: str | None = None
 
 
-def gerar_insights(painel: pd.DataFrame, permissoes: Iterable[str]) -> list[Insight]:
-    """Produz avisos reproduzíveis sem acessar rede, cache ou dados de outra sessão."""
+def gerar_insights(painel: pd.DataFrame, permissoes: Iterable[str], alertas: Iterable | None = None) -> list[Insight]:
+    """Produz avisos reproduzíveis sem acessar rede, cache ou dados de outra sessão.
+
+    ``alertas`` (de ``web.alertas_produto.gerar_alertas``) acrescenta os produtos mais urgentes,
+    com a evidência numérica, antes dos avisos agregados.
+    """
     acessos = set(permissoes)
     if "dashboard.view" not in acessos:
         return []
@@ -84,5 +89,10 @@ def gerar_insights(painel: pd.DataFrame, permissoes: Iterable[str]) -> list[Insi
         insights.append(Insight(
             "Indicadores disponíveis", f"{len(painel)} produto(s) analisados.",
             "Os resultados usam as janelas e parâmetros do motor; reveja a qualidade antes de decidir.", 8,
+        ))
+    for posicao, alerta in enumerate(list(alertas or [])[:3]):
+        insights.append(Insight(
+            f"{alerta.produto} · {alerta.loja}", alerta.evidencia,
+            f"Período analisado: {alerta.periodo}. Próxima ação: {alerta.acao}", -3 + posicao, alerta.codigo,
         ))
     return sorted(insights, key=lambda insight: insight.prioridade)

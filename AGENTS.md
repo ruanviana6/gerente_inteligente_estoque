@@ -1,4 +1,81 @@
+## Diretriz atual: somente vendas de produtos e prévia segura de catálogo
+
+O usuário desativou PDV/vendas de balcão na operação atual. A prévia de vendas
+e o conector de sincronização recusam `tipo=vendas_balcao`; não reintroduzir
+essa modalidade por UI ou Secrets sem nova decisão e testes.
+
+Para concluir o sistema, o catálogo e saldo por loja também devem vir da API
+de leitura GestãoClick, com correspondência de produtos, variações e unidades.
+A primeira implementação de `GET /produtos` é somente prévia Master, sem
+persistência nem atualização de estoque. O ID da linha de estoque retornada
+em `variacoes[].id` não deve ser confundido automaticamente com ID do item
+de venda. Comparar amostras com ERP e manter os dados desconhecidos antes
+da carga real. Preservar RLS, conta Master, Secrets, histórico e custo zero.
+Nenhuma chamada de escrita no ERP é permitida.
+
+## Sincronização automática autorizada em 16/11/2026
+
+O proprietário pediu atualização automática independente do navegador e histórico
+de até 732 dias. Esta decisão substitui a restrição anterior de sincronização
+exclusivamente manual. A autorização não dispensa validar o contrato, loja,
+campos e situações reais. O executor usa credencial delegada por automação,
+com aprovação Master, escopo, concessão e RPCs fechadas; nunca senha Master,
+JWT fabricado ou service_role para sincronizar. Consultas ERP continuam GET-only.
+Não executar consultas, treino ou cargas pesadas na navegação Streamlit.
+Preservar limites, RLS, histórico e cobertura desconhecida. Agendamento não
+comprova abrangência integral. A migração deve passar no banco descartável e
+ter backup verificável antes da produção. O cron GitHub precisa existir na
+branch padrão, mas faz checkout da branch publicada implementacao/web-supabase.
+Consultar docs/SINCRONIZACAO_AUTOMATICA.md; nunca declarar carga real concluída
+apenas porque o código, a configuração local ou os testes fictícios passaram.
+
+## Leitura real autorizada em 13/11/2026
+
+O proprietário autorizou conectar a API de leitura e confirmou na Referência
+a base `https://api.gestaoclick.com`. O endereço `/mcp` é outro protocolo e não
+é a base do cliente REST. O arquivo OpenAPI não é obrigatório: um contrato
+equivalente, fechado e conferido na documentação oficial pode substituí-lo.
+Isso não dispensa confirmar campos, filtros, situações, lojas e cobertura.
+As chaves permanecem exclusivamente nos Secrets. Diagnóstico exige Master,
+permissão, consentimento e vínculo explícito da organização nos Secrets; não
+faz importação nem consulta ao navegar. Não executar testes com chaves no Git
+ou em argumentos de comandos. Fiscal real continua bloqueado, sem emissão.
+Esta diretiva atualiza a proibição temporária de leitura real abaixo.
+
+## Regra vigente de 12/11/2026: cadastro por loja, sem emissão
+
+O usuário substituiu o modelo de duas APIs por UMA API GestãoClick com lojas.
+Origem: FLT Comércio (atacado). Destino: Flagship - Flatter (varejo).
+A única escrita fiscal futura permitida é CADASTRAR a NF-e diretamente na loja
+de destino, sem criar venda/pedido. A emissão é SEMPRE MANUAL no ERP. Nenhuma
+flag pode habilitar emissão automática. O cliente analítico continua GET-only.
+Manter a aba Automação / Notas Fiscais com frete e contribuinte manuais, prévia,
+confirmação de cadastro e histórico. Preservar login após F5/reabertura.
+IDs reais de lojas dependem do contrato e da consulta oficial; não inferir por nome, posição ou CNPJ.
+Não versionar dados empresariais da imagem fornecida. Credencial única protegida.
+Continuam bloqueados integração real, pedidos/vendas no varejo, alteração de
+cadastros/saldos, cancelamento, exclusão, inutilização e qualquer emissão.
+Esta regra substitui menções anteriores a duas APIs ou a criar E emitir notas.
+Não editar migrações já aplicadas; preservar registros legados e identificá-los.
+Consultar docs/CHECKLIST_ATIVACAO_API_GESTAOCLICK.md antes da integração real.
+
 # Instruções para agentes de programação — Gerente Inteligente de Estoque
+
+## Consolidação fiscal DEMO e Visão Geral, autorizada em 11/11/2026
+
+O proprietário autorizou implementar e publicar as Issues #20/#21 com o PR #1
+do repositório automacao_nf-e. Esta diretiva atualiza as restrições históricas:
+o cliente analítico do Gerente permanece estritamente GET-only. Somente um
+executor fiscal ISOLADO poderá futuramente criar/emitir NF-e exclusivamente no
+Varejo, após OpenAPI validado e nova autorização real. Atacado será sempre leitura.
+Nesta execução só DEMO: nenhuma chamada real ao GestãoClick, criação de pedido,
+edição de cadastro/estoque, cancelamento, inutilização, exclusão ou correção de NF-e.
+Não armazenar nem baixar XML/PDF. Não apagar documentos históricos. Supabase
+existente é a única base operacional; Python fornece contratos e testes, não
+outro motor fiscal produtivo. Edge Function sob demanda é a opção prioritária.
+O proprietário autorizou alterações rotineiras, commits, merges, deploy DEMO e
+migrações aditivas após backup/restauração e validação. Preservar Master, Secrets,
+usuários, dados e branch implementacao/web-supabase. Sem serviços pagos.
 
 ## Autorização de integração e publicação em 11/11/2026
 
@@ -35,11 +112,11 @@ Supabase aprovado: projeto `gerente-inteligente-estoque`, ref `csiqpzoudruzppfbp
 
 A implementação deverá ocorrer em branch/PR própria, verificando tanto a `main` quanto os requisitos mais recentes na branch `docs/web-unica-privada`. Não executar trabalho simultâneo que conflite com outro agente. O proprietário quer o app funcionando, mas segredos e operações nos painéis externos podem exigir sua participação. Não prometer deploy/testes concluídos sem evidência.
 
-**Integração GestãoClick fica expressamente FORA desta entrega.** O proprietário fornecerá acesso à API somente após o web estar validado. Pedidos em andamento, cestas de produtos e sazonalidade avançada continuam no backlog posterior. Não alterar ERP nem usar dados reais nesta fase.
+**Registro histórico: a integração real ficou fora daquela entrega.** O proprietário fornecerá acesso à API somente após o web estar validado. Pedidos em andamento, cestas de produtos e sazonalidade avançada continuam no backlog posterior. Não alterar ERP nem usar dados reais nesta fase.
 
 ## Regra permanente: GestãoClick SEMPRE somente leitura
 
-**Regra do proprietário, inclusive depois da integração com a API:** o Gerente Inteligente de Estoque **nunca pode modificar nada no GestãoClick**. A integração será **unidirecional**: GestãoClick → Gerente (consulta/sincronização de dados), sem envio de comandos operacionais de volta ao ERP.
+**Regra do proprietário, inclusive depois da integração com a API:** o cliente analítico do Gerente **nunca pode modificar nada no GestãoClick**. A integração será **unidirecional**: GestãoClick → Gerente (consulta/sincronização de dados), sem envio de comandos operacionais de volta ao ERP.
 
 - Permitido: autenticar-se na API autorizada, consultar produtos, saldo, vendas, pedidos, fornecedores e histórico que a API realmente disponibilizar; armazenar cópia analítica e snapshots no **próprio banco Supabase** do gerente.
 - Proibido em qualquer fase: criar, editar ou excluir produtos, preços, clientes, vendas, pedidos, status, reservas, movimentações, saldos, compras, notas fiscais ou qualquer outro objeto do GestãoClick. Não realizar baixa nem estorno no ERP.
@@ -54,7 +131,7 @@ A implementação deverá ocorrer em branch/PR própria, verificando tanto a `ma
 - Ferramenta **pessoal e gratuita** para apoiar a rotina de estoque dentro de uma empresa; **não** é um ERP, SaaS nem produto comercial.
 - **Decisão mais recente: a aplicação oficial será única, acessível via web e com acesso autorizado por usuário.** Não manter duas instalações operacionais (local + demo pública). Consulte `docs/PLANO_WEB_PRIVADO.md` antes de alterar hospedagem, autenticação, dados ou interface.
 - O GestãoClick é e continuará sendo a fonte operacional oficial. No estado atual o aplicativo só utiliza demonstração fictícia ou CSV local. **Não conecte a API antes da etapa autorizada e NUNCA escreva no ERP, inclusive após a integração.**
-- A futura integração com o outro projeto de automação de NF-e é apenas planejada; **não implemente emissão ou alteração fiscal** por iniciativa própria.
+- A preparação fiscal DEMO foi autorizada na diretiva atual acima. Nenhuma emissão real está autorizada.
 - Mantenha a solução simples e gratuita. Arquitetura-alvo: Python + Streamlit Community Cloud privado + PostgreSQL Supabase Free + autenticação e autorização por usuário. O código atual usa SQLite local, mas **SQLite não é solução de persistência na nuvem**. Evite dependências, serviços pagos e múltiplos ambientes de uso sem justificativa.
 
 ## Estilo de comunicação e apresentação

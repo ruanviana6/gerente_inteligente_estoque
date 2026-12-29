@@ -57,3 +57,41 @@ A integração futura será sempre somente leitura. Nenhum componente pode criar
 - Datas civis usam `America/Fortaleza`; CSV aceita datas ISO e brasileiras explicitamente, sem inferência de dia e mês.
 - Importação completa remove SKUs ausentes e seus registros dependentes no SQLite. Dados mensais históricos completos exigirão uma política própria na implementação web.
 
+
+## Decisão diária: alertas, atualidade e previsão (dez/2026)
+
+**Alertas por produto** (`web/alertas_produto.py`). Cada alerta traz produto, loja, evidência numérica,
+período analisado, data do saldo e próxima ação. A cobertura do texto é líquida de reservas, a mesma base de
+`risco_prazo`, e é arredondada para baixo. Ordem: ruptura, acaba antes da entrega, excesso, dados a completar.
+Saldo zero, saldo desconhecido e dados desatualizados (saldo com mais de 2 dias) são situações distintas.
+Sem permissão de reposição, nenhuma quantidade sugerida aparece.
+
+**Indicadores com lista.** `selecionar_indicador` é a única definição de ruptura, risco, reposição, excesso e
+revisão; o número e a lista saem da mesma regra.
+
+**Atualidade das fontes** (`web/atualidade.py`). Dias de vendas sem registro contam como venda zero. Se o
+histórico termina antes do saldo, a demanda pode estar subestimada e a tela avisa (crítico acima de 3 dias).
+Também avisa saldo com mais de 2 dias (crítico acima de 7), histórico menor que 30 dias e resumo antigo.
+
+**Previsão** (`previsao/`). Horizonte igual ao prazo do fornecedor. Referência: média móvel dos últimos 30 dias
+corridos sem dias de ruptura comprovada (igual ao motor). Demanda intermitente (ADI >= 1,32) também testa
+Croston/SBA. O erro (WAPE) é medido com origem móvel, treinando só no passado; janelas-alvo com ruptura são
+descartadas. O método complexo só substitui a referência com ganho de 5% ou mais e ao menos 3 origens. Menos de
+28 dias elegíveis ou nenhuma venda positiva: a previsão fica indisponível e o motivo é mostrado. A avaliação em
+lote roda fora da navegação com `scripts/avaliar_previsoes.py`.
+
+**Compra pendente** não é mercadoria recebida: entra na posição para não pedir em duplicidade, mas não conta
+como entrega na checagem de risco. A decisão de compra é sempre do gestor; nada é enviado ao ERP.
+
+## Quadro único de reposição
+
+A Reposição Inteligente abre no quadro de urgência (`render_quadro_urgencia`): produtos com necessidade
+líquida positiva no ciclo, com quantidade, caixas, solicitar até, motivo e conciliação com a sugestão do
+Estoque (alvo menos posição). Sem regra de caixa, a quantidade fica em unidades e pede o cadastro. Itens
+sem cálculo ficam fora dos totais. Prazo e unidades por caixa editam-se em lote (até 50), com a mesma
+validação do cadastro individual. O quadro antigo de abas não é mais desenhado nesta tela.
+
+**Simplicidade de uso (dez/2026).** A Reposição abre com "O que fazer hoje" (frases curtas calculadas só com os
+números do quadro). Ciclo e "quando pedir" ficam recolhidos com padrão sensato (ciclo principal, pedir hoje). O ritmo de
+saídas é calculado só para os até 60 produtos em atenção e guardado na sessão enquanto o lote não muda; antes, rodava para
+o catálogo inteiro e levava segundos.
