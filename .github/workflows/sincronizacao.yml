@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           # O cron deve existir na main, mas executa somente a versão web publicada.
-          ref: main
+          ref: implementacao/web-supabase
           persist-credentials: false
       - uses: actions/setup-python@v7.1.0
         with:
