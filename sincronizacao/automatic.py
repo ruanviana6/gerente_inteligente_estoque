@@ -20,6 +20,7 @@ from integracoes.gestaoclick import ContratoInvalido, GestaoClickError, Transpor
 from integracoes.runtime import GestaoClickReader, build_reader
 from sincronizacao.periodos import validar_periodo
 from sincronizacao.service import reconcile
+from web.errors import AppError
 from web.settings import Settings
 
 MAX_BATCH_DAYS = 30
@@ -65,7 +66,7 @@ def validar_configuracao(values: Mapping[str, Any], transport: TransporteConsult
     if not isinstance(secret, str) or not re.fullmatch(r"[a-f0-9]{64}", secret):
         raise ValueError("O segredo dedicado da sincronização é inválido.")
     settings = Settings(supabase_url=values.get("SUPABASE_URL", ""),
-                        publishable_key=values.get("SUPABASE_PUBLISHABLE_KEY") or values.get("SUPABASE_ANON_KEY", ""), timeout_seconds=10)
+                        publishable_key=values.get("SUPABASE_PUBLISHABLE_KEY") or values.get("SUPABASE_ANON_KEY", ""), timeout_seconds=60)
     organization_id = _uuid(values.get("GESTAOCLICK_ORGANIZATION_ID"))
     reader = build_reader(values, transport)
     _uuid(reader.config.source_id)
@@ -278,7 +279,17 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
     except Exception as exc:
         # Registra apenas estágio, tipo e mensagem fixa interna (sem tokens/PII).
         safe_reason = str(exc)[:180] if isinstance(exc, (ContratoInvalido, GestaoClickError, SyncJobError, ValueError)) else ""
-        print(json.dumps({"diag_stage": stage, "diag_type": type(exc).__name__, "diag_reason": safe_reason}, ensure_ascii=False), file=sys.stderr)
+        diagnostic = {"diag_stage": stage, "diag_type": type(exc).__name__, "diag_reason": safe_reason}
+        if isinstance(exc, AppError):
+            # Somente metadados técnicos validados; nunca incluir texto/corpo da resposta.
+            http_status = getattr(exc, "http_status", None)
+            sqlstate = getattr(exc, "sqlstate", None)
+            if type(http_status) is int and 100 <= http_status <= 599:
+                diagnostic["diag_http_status"] = http_status
+            if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+                diagnostic["diag_sqlstate"] = sqlstate
+            diagnostic["diag_internal_type"] = type(exc).__name__
+        print(json.dumps(diagnostic, ensure_ascii=False), file=sys.stderr)
         # Mensagem externa pode conter tokens, PII ou parâmetros. Nada disso é
         # impresso, retornado ou enviado ao banco. Falha ao registrar fail mantém
         # o lease até expirar; a mesma janela será retomada sem avanço antecipado.
