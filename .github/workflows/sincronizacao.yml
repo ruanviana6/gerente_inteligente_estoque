@@ -2,7 +2,7 @@ name: Sincronização automática somente leitura
 on:
   schedule:
     # Fortaleza (UTC-3): a cada 15 min das 08:00 às 18:00 (11:00–21:00 UTC).
-    # Fora do horário comercial não dispara; o botão de atualização agenda sob demanda.
+    # Fora do horário comercial não dispara; o botão Atualizar agora cobre sob demanda.
     - cron: '*/15 11-20 * * *'
     - cron: '0 21 * * *'
   workflow_dispatch:
