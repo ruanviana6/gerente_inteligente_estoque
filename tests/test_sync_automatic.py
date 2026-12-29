@@ -48,6 +48,14 @@ def configuration_values():
 
 
 
+def test_worker_usa_timeout_http_de_sessenta_segundos():
+    """A RPC do Supabase recebe prazo compatível com a consolidação do lote."""
+    config, _, _ = setup_job()
+    assert config.settings.timeout_seconds == 60
+    # O timeout de leitura do ERP permanece independente e limitado.
+    assert config.reader.config.timeout_seconds == 10
+
+
 def test_validar_configuracao_aceita_nome_anon_para_chave_jwt_legada():
     """Compatibiliza o nome histórico SUPABASE_ANON_KEY sem aceitar chave admin."""
     values = configuration_values()
@@ -199,6 +207,30 @@ def test_job_completo_reconcilia_reautoriza_e_preserva_cobertura_humana():
     assert catalog_call["p_rows"][0]["estoque"] == "12"
     assert config.settings.service_role_key is config.settings.backend_secret is None
 
+
+
+def test_app_error_registra_somente_metadados_tecnicos(capsys):
+    """O diagnóstico de RPC não imprime mensagem, token ou corpo externo."""
+    config, api, erp = setup_job()
+    original = api.sync_job_rpc
+
+    def fail_commit(name, payload):
+        if name == "sync_job_step" and payload.get("p_action") == "commit":
+            error = AppError("corpo-com-token-ficticio " + SECRET)
+            error.http_status = 400
+            error.sqlstate = "57014"
+            raise error
+        return original(name, payload)
+
+    api.sync_job_rpc = fail_commit
+    assert executar_sincronizacao(api, config)["status"] == "failed"
+    output = capsys.readouterr().err
+    assert '"diag_stage": "commit"' in output
+    assert '"diag_http_status": 400' in output
+    assert '"diag_sqlstate": "57014"' in output
+    assert '"diag_internal_type": "AppError"' in output
+    assert SECRET not in output
+    assert "corpo-com-token" not in output
 
 
 def test_catalogo_sem_saldo_nao_e_promovido_nem_finaliza_job():

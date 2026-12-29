@@ -28,6 +28,14 @@ class HTTPResponse:
 
     status: int
     body: bytes
+    sqlstate: str | None = None
+
+
+def _http_app_error(error: AppError, response: HTTPResponse) -> AppError:
+    """Anexa somente metadados técnicos já extraídos e validados da resposta HTTP."""
+    error.http_status = response.status
+    error.sqlstate = response.sqlstate
+    return error
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -50,10 +58,22 @@ def _http_request(
                 raise ServiceUnavailable("A resposta excedeu o limite permitido. Reduza o período consultado.")
             return HTTPResponse(response.status, body)
     except urllib.error.HTTPError as exc:
-        # O corpo pode conter informações internas. Só seu status é necessário.
+        # O corpo pode conter informações internas. Extrair somente SQLSTATE
+        # (código de cinco caracteres) e descartar todo o restante.
         status = exc.code
-        exc.close()
-        return HTTPResponse(status, b"")
+        sqlstate = None
+        try:
+            body = exc.read(65537)
+            if len(body) <= 65536:
+                parsed = json.loads(body)
+                candidate = parsed.get("code") if isinstance(parsed, dict) else None
+                if isinstance(candidate, str) and re.fullmatch(r"[0-9A-Z]{5}", candidate):
+                    sqlstate = candidate
+        except (ValueError, TypeError, UnicodeError, OSError):
+            pass
+        finally:
+            exc.close()
+        return HTTPResponse(status, b"", sqlstate)
     except (urllib.error.URLError, TimeoutError, OSError):
         raise ServiceUnavailable("Não foi possível acessar o Supabase. Tente novamente.") from None
 
@@ -133,16 +153,16 @@ class SupabaseAPI:
         except (TimeoutError, OSError):
             raise ServiceUnavailable("Não foi possível acessar o Supabase. Tente novamente.") from None
         if response.status == 429:
-            raise RateLimited("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.")
+            raise _http_app_error(RateLimited("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."), response)
         if response.status in {401, 403}:
             error = AuthenticationError if response.status == 401 else AuthorizationError
-            raise error("Acesso negado ou sessão encerrada. Entre novamente ou consulte o Master.")
+            raise _http_app_error(error("Acesso negado ou sessão encerrada. Entre novamente ou consulte o Master."), response)
         if 400 <= response.status < 500:
             if path.startswith("/auth/v1/") and not administrative:
                 raise AuthenticationError("Não foi possível autenticar ou atualizar a conta. Confira os dados.")
-            raise AppError("A operação foi recusada. Confira os dados e as permissões.")
+            raise _http_app_error(AppError("A operação foi recusada. Confira os dados e as permissões."), response)
         if not 200 <= response.status < 300:
-            raise ServiceUnavailable("O serviço está indisponível. Tente novamente mais tarde.")
+            raise _http_app_error(ServiceUnavailable("O serviço está indisponível. Tente novamente mais tarde."), response)
         if len(response.body) > MAX_RESPONSE_BYTES:
             raise ServiceUnavailable("A resposta excedeu o limite permitido.")
         if not response.body:

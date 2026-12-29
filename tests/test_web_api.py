@@ -177,6 +177,16 @@ def test_resposta_de_erro_nao_expoe_corpo_ou_credenciais(status, error):
     assert "token_usuario" not in str(failure.value)
 
 
+def test_rpc_erro_preserva_apenas_status_http_e_sqlstate():
+    """Metadados técnicos sobrevivem sem repassar o corpo da resposta."""
+    api = SupabaseAPI(settings(), lambda *a: HTTPResponse(400, b"corpo-sensivel-nao-logar", "57014"))
+    with pytest.raises(AppError) as failure:
+        api.rpc("app_context", {}, "token_usuario")
+    assert failure.value.http_status == 400
+    assert failure.value.sqlstate == "57014"
+    assert "corpo-sensivel" not in str(failure.value)
+
+
 @pytest.mark.parametrize("body", [b"<html>indisponivel</html>", b'{"valor":NaN}', b"\xff"])
 def test_resposta_invalida_e_fechada_sem_dados_parciais(body):
     """Falhas de serialização não são tratadas como resposta confiável."""
