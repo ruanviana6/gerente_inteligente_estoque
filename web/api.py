@@ -31,6 +31,13 @@ class HTTPResponse:
     sqlstate: str | None = None
 
 
+def _http_app_error(error: AppError, response: HTTPResponse) -> AppError:
+    """Anexa somente metadados técnicos já extraídos e validados da resposta HTTP."""
+    error.http_status = response.status
+    error.sqlstate = response.sqlstate
+    return error
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Impede que um redirecionamento encaminhe headers secretos para outra origem."""
 
@@ -146,19 +153,16 @@ class SupabaseAPI:
         except (TimeoutError, OSError):
             raise ServiceUnavailable("Não foi possível acessar o Supabase. Tente novamente.") from None
         if response.status == 429:
-            raise RateLimited("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.")
+            raise _http_app_error(RateLimited("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."), response)
         if response.status in {401, 403}:
             error = AuthenticationError if response.status == 401 else AuthorizationError
-            raise error("Acesso negado ou sessão encerrada. Entre novamente ou consulte o Master.")
+            raise _http_app_error(error("Acesso negado ou sessão encerrada. Entre novamente ou consulte o Master."), response)
         if 400 <= response.status < 500:
             if path.startswith("/auth/v1/") and not administrative:
                 raise AuthenticationError("Não foi possível autenticar ou atualizar a conta. Confira os dados.")
-            error = AppError("A operação foi recusada. Confira os dados e as permissões.")
-            error.http_status = response.status
-            error.sqlstate = response.sqlstate
-            raise error
+            raise _http_app_error(AppError("A operação foi recusada. Confira os dados e as permissões."), response)
         if not 200 <= response.status < 300:
-            raise ServiceUnavailable("O serviço está indisponível. Tente novamente mais tarde.")
+            raise _http_app_error(ServiceUnavailable("O serviço está indisponível. Tente novamente mais tarde."), response)
         if len(response.body) > MAX_RESPONSE_BYTES:
             raise ServiceUnavailable("A resposta excedeu o limite permitido.")
         if not response.body:
