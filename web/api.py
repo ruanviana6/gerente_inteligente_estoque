@@ -28,6 +28,7 @@ class HTTPResponse:
 
     status: int
     body: bytes
+    sqlstate: str | None = None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -50,10 +51,22 @@ def _http_request(
                 raise ServiceUnavailable("A resposta excedeu o limite permitido. Reduza o período consultado.")
             return HTTPResponse(response.status, body)
     except urllib.error.HTTPError as exc:
-        # O corpo pode conter informações internas. Só seu status é necessário.
+        # O corpo pode conter informações internas. Extrair somente SQLSTATE
+        # (código de cinco caracteres) e descartar todo o restante.
         status = exc.code
-        exc.close()
-        return HTTPResponse(status, b"")
+        sqlstate = None
+        try:
+            body = exc.read(65537)
+            if len(body) <= 65536:
+                parsed = json.loads(body)
+                candidate = parsed.get("code") if isinstance(parsed, dict) else None
+                if isinstance(candidate, str) and re.fullmatch(r"[0-9A-Z]{5}", candidate):
+                    sqlstate = candidate
+        except (ValueError, TypeError, UnicodeError, OSError):
+            pass
+        finally:
+            exc.close()
+        return HTTPResponse(status, b"", sqlstate)
     except (urllib.error.URLError, TimeoutError, OSError):
         raise ServiceUnavailable("Não foi possível acessar o Supabase. Tente novamente.") from None
 
@@ -140,7 +153,10 @@ class SupabaseAPI:
         if 400 <= response.status < 500:
             if path.startswith("/auth/v1/") and not administrative:
                 raise AuthenticationError("Não foi possível autenticar ou atualizar a conta. Confira os dados.")
-            raise AppError("A operação foi recusada. Confira os dados e as permissões.")
+            error = AppError("A operação foi recusada. Confira os dados e as permissões.")
+            error.http_status = response.status
+            error.sqlstate = response.sqlstate
+            raise error
         if not 200 <= response.status < 300:
             raise ServiceUnavailable("O serviço está indisponível. Tente novamente mais tarde.")
         if len(response.body) > MAX_RESPONSE_BYTES:
