@@ -38,7 +38,7 @@ jobs:
           SYNC_JOB_CONFIG_JSON: ${{ secrets.SYNC_JOB_CONFIG_JSON }}
         run: python -m scripts.run_sync --check
       - name: Sincronizar uma janela autorizada
-        if: vars.SYNC_SCHEDULER_ENABLED == 'true' && (github.event_name == 'schedule' || inputs.mode == 'run')
+        if: (github.event_name == 'schedule' && vars.SYNC_SCHEDULER_ENABLED == 'true') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'run')
         env:
           SYNC_JOB_CONFIG_JSON: ${{ secrets.SYNC_JOB_CONFIG_JSON }}
         run: python -m scripts.run_sync --run
