@@ -1,12 +1,87 @@
 """Fila interna da loja com layout Stitch, autoria e horário atribuídos pelo banco."""
 import hashlib
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 import streamlit as st
 
 from web.rotulos import tabela_legivel
 from web.theme import metric_card, status_badge, surface
+
+_FUSO_FORTALEZA = ZoneInfo("America/Fortaleza")
+
+
+def _parse_data(valor) -> date | None:
+    """Converte data ISO (YYYY-MM-DD) ou timestamp ISO em date no fuso de Fortaleza."""
+    if not valor:
+        return None
+    if isinstance(valor, datetime):
+        return (valor.astimezone(_FUSO_FORTALEZA) if valor.tzinfo else valor).date()
+    if isinstance(valor, date):
+        return valor
+    texto = str(valor).strip()
+    if not texto:
+        return None
+    try:
+        if len(texto) == 10 and texto[4] == "-" and texto[7] == "-":
+            return date.fromisoformat(texto)
+        dt = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+        return (dt.astimezone(_FUSO_FORTALEZA) if dt.tzinfo else dt).date()
+    except ValueError:
+        return None
+
+
+def _formatar_data_br(valor) -> str:
+    """Formata data ISO ou date no modelo brasileiro DD/MM/AAAA."""
+    d = _parse_data(valor)
+    if d is not None:
+        return d.strftime("%d/%m/%Y")
+    return str(valor or "—")
+
+
+def _formatar_data_hora_br(valor) -> str:
+    """Formata timestamp ISO no modelo brasileiro DD/MM/AAAA HH:MM (Fortaleza)."""
+    if not valor:
+        return ""
+    if isinstance(valor, datetime):
+        dt = valor.astimezone(_FUSO_FORTALEZA) if valor.tzinfo else valor
+        return dt.strftime("%d/%m/%Y %H:%M")
+    texto = str(valor).strip()
+    if not texto:
+        return ""
+    try:
+        if len(texto) == 10 and texto[4] == "-" and texto[7] == "-":
+            return date.fromisoformat(texto).strftime("%d/%m/%Y")
+        dt = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+        dt = dt.astimezone(_FUSO_FORTALEZA) if dt.tzinfo else dt
+        return dt.strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return texto
+
+
+def _filtrar_linhas_por_periodo(linhas: list[dict], periodo, *, historico: bool = False) -> list[dict]:
+    """Filtra a fila ou o histórico pelo intervalo escolhido no calendário."""
+    if not linhas or not periodo:
+        return linhas
+    if isinstance(periodo, date) and not isinstance(periodo, datetime):
+        inicio = fim = periodo
+    elif isinstance(periodo, (tuple, list)):
+        datas = [d for d in periodo if isinstance(d, date)]
+        if not datas:
+            return linhas
+        inicio = min(datas)
+        fim = max(datas)
+    else:
+        return linhas
+
+    filtradas: list[dict] = []
+    for linha in linhas:
+        ref = _parse_data(linha.get("despachado_em")) if historico else (
+            _parse_data(linha.get("data_pedido")) or _parse_data(linha.get("em_separacao_em"))
+        )
+        if ref is not None and inicio <= ref <= fim:
+            filtradas.append(linha)
+    return filtradas
 
 
 def conferir(itens, quantidades):
@@ -172,7 +247,7 @@ def expedicao(servico, contexto):
     if filtro_chave not in opcoes_fila:
         filtro_chave = "aguardando"
 
-    f_col, b_col, p_col = st.columns([2.8, 1.8, 0.7], gap="small", vertical_alignment="bottom")
+    f_col, b_col, d_col, p_col = st.columns([2.5, 1.5, 1.3, 0.6], gap="small", vertical_alignment="bottom")
     with f_col:
         with st.container(horizontal=True, gap="small"):
             for k, rotulo in opcoes_fila.items():
@@ -190,6 +265,15 @@ def expedicao(servico, contexto):
             label_visibility="collapsed",
             key="exp_busca_texto",
         ).strip().lower()
+    with d_col:
+        periodo_cal = st.date_input(
+            "Filtrar por data",
+            value=(),
+            format="DD/MM/YYYY",
+            key=f"exp_calendario_{filtro_chave}",
+            help="Selecione um dia ou intervalo (DD/MM/AAAA) para filtrar os pedidos.",
+            label_visibility="collapsed",
+        )
     with p_col:
         pagina = st.number_input(
             "Página",
@@ -228,8 +312,12 @@ def expedicao(servico, contexto):
             or busca in str(linha.get("envio", "")).lower()
         ]
 
+    tem_filtro_data = bool(periodo_cal)
+    if tem_filtro_data and linhas:
+        linhas = _filtrar_linhas_por_periodo(linhas, periodo_cal, historico=historico)
+
     if not linhas:
-        if not historico and not offset and not busca and filtro_chave == "aguardando":
+        if not historico and not offset and not busca and not tem_filtro_data and filtro_chave == "aguardando":
             situacao = servico.auth.rpc("expedicao_origem", {}, "shipping.manage")
             _validar_contexto(contexto, servico.auth.require("shipping.manage"))
             if situacao != "com_linhas":
@@ -249,9 +337,7 @@ def expedicao(servico, contexto):
     if historico:
         formatadas = []
         for linha in linhas:
-            dt = linha.get("despachado_em")
-            if dt:
-                dt = datetime.fromisoformat(dt).astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
+            dt = _formatar_data_hora_br(linha.get("despachado_em")) or None
             formatadas.append({
                 "Pedido": linha.get("pedido_codigo") or linha.get("pedido"),
                 "Cliente": linha.get("cliente") or f"Loja {linha.get('loja')}",
@@ -269,7 +355,10 @@ def expedicao(servico, contexto):
         modo_visao = "cliente"
     cap_col, modo_col = st.columns([3.2, 1.4], gap="small", vertical_alignment="center")
     with cap_col:
-        st.caption("Atraso contado a partir do 2º dia útil após a data do pedido (seg–sex, Fortaleza).")
+        st.caption(
+            "Atraso contado a partir do 2º dia útil após a data do pedido (seg–sex, Fortaleza). "
+            "Data 'Em sep.' indica a primeira detecção pela sincronização."
+        )
     with modo_col:
         with st.container(horizontal=True, horizontal_alignment="right", gap="small"):
             if st.button(
@@ -288,12 +377,12 @@ def expedicao(servico, contexto):
                 st.rerun()
 
     # Cabeçalho tabular limpo
-    h1, h2, h3, h4, h5, h6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small")
+    h1, h2, h3, h4, h5, h6 = st.columns([0.9, 1.5, 0.85, 0.95, 1.15, 1.55], gap="small")
     h1.caption("PEDIDO")
     h2.caption("CLIENTE E DESTINO")
     h3.caption("ITENS")
     h4.caption("SEPARAÇÃO")
-    h5.caption("PRAZO / SAÍDA")
+    h5.caption("SEPARAÇÃO / PRAZO")
     h6.caption("AÇÃO")
 
     if modo_visao == "cliente":
@@ -341,12 +430,14 @@ def _render_pedido_individual(servico, contexto, linha: dict) -> None:
     args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
 
     cliente_lbl = str(linha.get("cliente") or "").strip() or f"Cliente não informado · Loja {loja}"
-    destino_lbl = linha.get("destino") or f"Pedido {linha['data_pedido']}"
+    data_pedido_br = _formatar_data_br(linha.get("data_pedido"))
+    destino_lbl = linha.get("destino") or f"Pedido {data_pedido_br}"
     itens_qtd = linha.get("itens_qtd")
     skus_qtd = linha.get("skus_qtd")
-    prazo_lbl = str(linha.get("prazo_data") or linha["data_pedido"])
+    prazo_lbl = _formatar_data_br(linha.get("prazo_data") or linha.get("data_pedido"))
+    em_sep_lbl = _formatar_data_hora_br(linha.get("em_separacao_em"))
     with surface(f"{chave}_row"):
-        c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small", vertical_alignment="center")
+        c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.85, 0.95, 1.15, 1.55], gap="small", vertical_alignment="center")
         with c1:
             st.markdown(f"**#{pedido_exibicao}**")
             if pedido_exibicao != str(pedido):
@@ -367,7 +458,9 @@ def _render_pedido_individual(servico, contexto, linha: dict) -> None:
                 tone="success" if separado else "warning",
             )
         with c5:
-            st.write(prazo_lbl)
+            st.write(f"Prazo: {prazo_lbl}")
+            if em_sep_lbl:
+                st.caption(f"Em sep.: {em_sep_lbl}")
             if atrasado:
                 status_badge("Atrasado", tone="danger")
         with c6:
@@ -446,11 +539,14 @@ def _render_grupo_cliente(servico, contexto, grupo_chave: str, pedidos_grupo: li
     algum_atrasado = any(bool(p.get("atrasado")) for p in pedidos_grupo)
     total_itens = sum(float(p.get("itens_qtd") or 0) for p in pedidos_grupo)
     total_skus = sum(int(p.get("skus_qtd") or 0) for p in pedidos_grupo)
-    prazo_urgente = min(str(p.get("prazo_data") or p["data_pedido"]) for p in pedidos_grupo)
+    prazo_urgente_iso = min(str(p.get("prazo_data") or p["data_pedido"]) for p in pedidos_grupo)
+    prazo_urgente_br = _formatar_data_br(prazo_urgente_iso)
+    datas_sep = [p.get("em_separacao_em") for p in pedidos_grupo if p.get("em_separacao_em")]
+    em_sep_grupo = _formatar_data_hora_br(min(str(d) for d in datas_sep)) if datas_sep else ""
     todos_prontos = prontos == len(pedidos_grupo)
 
     with surface(f"{chave_grupo}_row"):
-        c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small", vertical_alignment="center")
+        c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.85, 0.95, 1.15, 1.55], gap="small", vertical_alignment="center")
         with c1:
             st.markdown(f"**{len(pedidos_grupo)} pedidos**")
             resumo_codigos = ", ".join(f"#{c}" for c in codigos[:3])
@@ -475,7 +571,9 @@ def _render_grupo_cliente(servico, contexto, grupo_chave: str, pedidos_grupo: li
             else:
                 status_badge("A separar", tone="warning")
         with c5:
-            st.write(prazo_urgente)
+            st.write(f"Prazo: {prazo_urgente_br}")
+            if em_sep_grupo:
+                st.caption(f"Em sep.: {em_sep_grupo}")
             if algum_atrasado:
                 status_badge("Atrasado", tone="danger")
         with c6:
@@ -508,8 +606,11 @@ def _render_grupo_cliente(servico, contexto, grupo_chave: str, pedidos_grupo: li
             separado = bool(linha.get("separado_em"))
             qtd = int(round(float(linha.get("itens_qtd") or 0)))
             status_txt = "Separação pronta" if separado else "A separar"
+            data_ped_br = _formatar_data_br(linha.get("data_pedido"))
+            sep_item = _formatar_data_br(linha.get("em_separacao_em")) if linha.get("em_separacao_em") else ""
+            sufixo_sep = f" · Em sep. {sep_item}" if sep_item else ""
             marcado = st.checkbox(
-                f"Pedido #{codigo_lbl} · {qtd} un. · {status_txt} · Pedido {linha['data_pedido']}",
+                f"Pedido #{codigo_lbl} · {qtd} un. · {status_txt} · Pedido {data_ped_br}{sufixo_sep}",
                 value=True,
                 key=f"{chave_grupo}_sel_{fonte}_{loja}_{pedido}",
             )
