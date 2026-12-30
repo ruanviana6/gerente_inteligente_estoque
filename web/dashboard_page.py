@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import streamlit as st
 
+from analytics.atencao_anomalias import montar_central_atencao
 from integracoes.gestaoclick import GestaoClickError
 from web.errors import AppError, AuthenticationError, AuthorizationError
 from web.gestor_ui import render_atualidade, secao_atencao_hoje
@@ -12,7 +13,7 @@ from web.pedidos_abertos import painel_pedidos_abertos
 from web.real_catalog_stock_page import consultar_catalogo_real
 from web.real_home_status import consultar_fontes_reais
 from web.rotulos import tabela_legivel
-from web.theme import metric_card, page_header, surface
+from web.theme import metric_card, page_header, status_badge, surface
 
 ALERTAS = {
     'risk': ('Risco antes da chegada da produção', 'O prazo da indústria pode ultrapassar a cobertura elegível.', 'Reposição Inteligente', 'risco'),
@@ -26,8 +27,8 @@ ALERTAS = {
 
 
 def _abrir(pagina, foco=''):
-    """Muda somente o destino de navegação, mantendo as permissões do próximo rerun."""
-    st.session_state['_pagina'] = pagina
+    """Muda somente o destino de navegação via _pagina_pendente, sem colidir com o widget da sidebar."""
+    st.session_state['_pagina_pendente'] = pagina
     st.session_state['_foco_prioridade'] = foco
 
 
@@ -217,6 +218,117 @@ def _ultima_sincronizacao_vendas(servico, contexto) -> tuple[str | None, str | N
     return None, None
 
 
+def _render_central_atencao_e_anomalias(servico, contexto, fotos_cache):
+    """Renderiza Central de Atenção (até 4 cards acionáveis) e Detector de Anomalias ao vivo do Supabase."""
+    linhas_catalogo = []
+    for foto in (fotos_cache or {}).values():
+        if isinstance(foto, dict) and foto.get('rows'):
+            linhas_catalogo = list(foto['rows'])
+            break
+
+    linhas_vendas = []
+    if contexto.can('trends.view') and hasattr(servico, 'auth'):
+        try:
+            from web.commercial_page import _carregar_dados_abc_supabase
+
+            linhas_vendas, _, _, _, _ = _carregar_dados_abc_supabase(servico, contexto)
+        except (AuthenticationError, AuthorizationError):
+            raise
+        except (AppError, ValueError, TypeError):
+            linhas_vendas = []
+
+    fila_expedicao = []
+    if contexto.can('shipping.manage') and hasattr(servico, 'auth'):
+        try:
+            fila_expedicao = servico.auth.rpc(
+                'expedicao_fila',
+                {'p_atrasados': False, 'p_offset': 0},
+                'shipping.manage',
+            ) or []
+        except (AuthenticationError, AuthorizationError):
+            raise
+        except (AppError, ValueError, TypeError):
+            fila_expedicao = []
+
+    if not linhas_vendas and not linhas_catalogo and not fila_expedicao:
+        return
+
+    resultado = montar_central_atencao(linhas_vendas, linhas_catalogo, fila_expedicao)
+    cards = resultado.get('cards') or []
+    anomalias = resultado.get('anomalias') or {}
+
+    st.subheader('Central de atenção agora', anchor=False)
+    if not cards:
+        st.success('Nenhum ponto crítico detectado agora na base sincronizada do Supabase.')
+    else:
+        permissoes_destino = {
+            'Inteligência Comercial': ('trends.view', 'commercial.view'),
+            'Expedição': ('shipping.manage',),
+            'Estoque': ('inventory.view',),
+            'Reposição Inteligente': ('replenishment.view', 'decisions.write'),
+        }
+        for inicio in range(0, len(cards), 2):
+            par = cards[inicio:inicio + 2]
+            colunas = st.columns(2, gap='small', wrap=True)
+            for col_idx, card in enumerate(par):
+                with colunas[col_idx], surface(f'flatter_central_card_{card["id"]}'):
+                    topo_l, topo_r = st.columns([2.2, 1.0], gap='small', vertical_alignment='center')
+                    with topo_l:
+                        st.markdown(f'**{card["titulo"]}**')
+                    with topo_r:
+                        with st.container(horizontal=True, horizontal_alignment='right'):
+                            status_badge(card['metrica'], tone=card['severidade'])
+                    st.write(card['porque'])
+                    destino = card['destino_pagina']
+                    perms = permissoes_destino.get(destino, ())
+                    if any(contexto.can(p) for p in perms):
+                        st.button(
+                            card['acao_label'],
+                            key=f'central_acao_{card["id"]}',
+                            on_click=_abrir,
+                            args=(destino,),
+                            type='secondary',
+                        )
+
+    total_anom = int(anomalias.get('total') or 0)
+    titulo_anom = (
+        f'Detector de anomalias · {total_anom} sinal(is) nos últimos 7 dias (ref. {anomalias.get("referencia", "—")})'
+        if total_anom
+        else f'Detector de anomalias · sem desvios relevantes (ref. {anomalias.get("referencia", "—")})'
+    )
+    with st.expander(titulo_anom, expanded=False):
+        st.caption(
+            'Compara os últimos 7 dias contra a média semanal dos 21 dias anteriores na base sincronizada. '
+            'Quedas só aparecem quando há estoque disponível (separando falta de produto de queda de procura).'
+        )
+        tab_p, tab_q, tab_c, tab_ped = st.tabs([
+            f'Picos de venda ({len(anomalias.get("picos") or [])})',
+            f'Quedas com estoque ({len(anomalias.get("quedas") or [])})',
+            f'Demanda censurada ({len(anomalias.get("demanda_censurada") or [])})',
+            f'Pedidos atípicos ({len(anomalias.get("pedidos_atipicos") or [])})',
+        ])
+        with tab_p:
+            if anomalias.get('picos'):
+                tabela_legivel(anomalias['picos'], hide_index=True, width='stretch', key='anom_tab_picos')
+            else:
+                st.caption('Nenhum pico atípico (+80% ou mais) detectado nos últimos 7 dias.')
+        with tab_q:
+            if anomalias.get('quedas'):
+                tabela_legivel(anomalias['quedas'], hide_index=True, width='stretch', key='anom_tab_quedas')
+            else:
+                st.caption('Nenhuma queda brusca (-55% ou mais) em produtos com estoque disponível.')
+        with tab_c:
+            if anomalias.get('demanda_censurada'):
+                tabela_legivel(anomalias['demanda_censurada'], hide_index=True, width='stretch', key='anom_tab_censurada')
+            else:
+                st.caption('Nenhum produto com venda recente está zerado no catálogo sincronizado.')
+        with tab_ped:
+            if anomalias.get('pedidos_atipicos'):
+                tabela_legivel(anomalias['pedidos_atipicos'], hide_index=True, width='stretch', key='anom_tab_pedidos')
+            else:
+                st.caption('Nenhum pedido com quantidade muito acima da mediana nos últimos 7 dias.')
+
+
 def visao_geral(servico, contexto):
     """Abre direto com KPIs, atualidade e 'Precisa de atenção hoje', sem cliques prévios."""
     page_header('Visão Geral', 'O que precisa de atenção, por quê e onde conferir.')
@@ -270,7 +382,10 @@ def visao_geral(servico, contexto):
     if dados.get('stale') and resumo:
         st.warning('Este resumo pertence à atualização anterior. Dados, parâmetros ou embalagens mudaram; confira a data antes de decidir.')
 
-    # --- 2. Bloco principal: Precisa de atenção hoje ---
+    # --- 2. Central de atenção ao vivo + Detector de anomalias (Supabase) ---
+    _render_central_atencao_e_anomalias(servico, contexto, fotos_cache)
+
+    # --- 2b. Alertas do resumo legado (quando houver lote CSV carregado) ---
     if resumo:
         _render_atencao_stitch(resumo, dados, meta, contexto)
     secao_atencao_hoje(servico, contexto)
