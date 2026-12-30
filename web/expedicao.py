@@ -5,6 +5,14 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+from analytics.expedicao_inteligencia import (
+    calcular_aging_pedido,
+    classificar_aging,
+    detectar_skus_sem_categoria,
+    montar_linha_tempo_pedido,
+    resumir_expedicao_operacional,
+)
+from web.errors import AppError
 from web.rotulos import tabela_legivel
 from web.theme import metric_card, status_badge, surface
 
@@ -237,17 +245,18 @@ def expedicao(servico, contexto):
             width="stretch",
         )
 
-    # Barra de filtros Stitch: 3 botões de fila + busca
+    # Barra de filtros Stitch: abas de fila + busca + calendário + página
     opcoes_fila = {
         "aguardando": f"Aguardando ({len(fila_aguardando)})",
         "atraso": f"Em atraso ({len(fila_atrasados)})",
         "despachados": f"Despachados ({len(fila_despachados)})",
+        "indicadores": "Indicadores & Divergências",
     }
     filtro_chave = st.session_state.get("_exp_filtro_ativo", "aguardando")
     if filtro_chave not in opcoes_fila:
         filtro_chave = "aguardando"
 
-    f_col, b_col, d_col, p_col = st.columns([2.5, 1.5, 1.3, 0.6], gap="small", vertical_alignment="bottom")
+    f_col, b_col, d_col, p_col = st.columns([2.9, 1.3, 1.2, 0.6], gap="small", vertical_alignment="bottom")
     with f_col:
         with st.container(horizontal=True, gap="small"):
             for k, rotulo in opcoes_fila.items():
@@ -283,6 +292,10 @@ def expedicao(servico, contexto):
             key=f"pagina_expedicao_{filtro_chave}",
             label_visibility="collapsed",
         )
+
+    if filtro_chave == "indicadores":
+        _render_painel_indicadores_divergencias(servico, contexto, fila_aguardando, fila_despachados)
+        return
 
     historico = filtro_chave == "despachados"
     offset = (pagina - 1) * 50
@@ -436,6 +449,8 @@ def _render_pedido_individual(servico, contexto, linha: dict) -> None:
     skus_qtd = linha.get("skus_qtd")
     prazo_lbl = _formatar_data_br(linha.get("prazo_data") or linha.get("data_pedido"))
     em_sep_lbl = _formatar_data_hora_br(linha.get("em_separacao_em"))
+    aging_dias = calcular_aging_pedido(linha)
+    _, aging_tom = classificar_aging(aging_dias)
     with surface(f"{chave}_row"):
         c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.85, 0.95, 1.15, 1.55], gap="small", vertical_alignment="center")
         with c1:
@@ -461,8 +476,10 @@ def _render_pedido_individual(servico, contexto, linha: dict) -> None:
             st.write(f"Prazo: {prazo_lbl}")
             if em_sep_lbl:
                 st.caption(f"Em sep.: {em_sep_lbl}")
-            if atrasado:
-                status_badge("Atrasado", tone="danger")
+            with st.container(horizontal=True, gap="small"):
+                status_badge(f"{aging_dias}d úteis", tone=aging_tom)
+                if atrasado:
+                    status_badge("Atrasado", tone="danger")
         with c6:
             envio = st.selectbox(
                 "Envio",
@@ -483,6 +500,26 @@ def _render_pedido_individual(servico, contexto, linha: dict) -> None:
 
         if aberto:
             st.divider()
+            chave_hist = f"{chave}_hist_aberto"
+            hist_aberto = bool(st.session_state.get(chave_hist, False))
+            if st.button(
+                "Ocultar linha do tempo" if hist_aberto else "Ver linha do tempo do pedido",
+                key=f"{chave}_toggle_hist",
+                type="secondary",
+            ):
+                st.session_state[chave_hist] = not hist_aberto
+                st.rerun()
+            if hist_aberto:
+                try:
+                    hist_dados = servico.auth.rpc("expedicao_historico_pedido", args, "shipping.manage")
+                except AppError as exc:
+                    st.warning(str(exc))
+                else:
+                    eventos = montar_linha_tempo_pedido(hist_dados)
+                    if eventos:
+                        tabela_legivel(eventos, hide_index=True, width="stretch")
+                    else:
+                        st.caption("Sem eventos históricos registrados para este pedido.")
             obs = None
             if atrasado:
                 obs = st.text_area(
@@ -543,6 +580,8 @@ def _render_grupo_cliente(servico, contexto, grupo_chave: str, pedidos_grupo: li
     prazo_urgente_br = _formatar_data_br(prazo_urgente_iso)
     datas_sep = [p.get("em_separacao_em") for p in pedidos_grupo if p.get("em_separacao_em")]
     em_sep_grupo = _formatar_data_hora_br(min(str(d) for d in datas_sep)) if datas_sep else ""
+    aging_max_grp = max(calcular_aging_pedido(p) for p in pedidos_grupo)
+    _, aging_tom_grp = classificar_aging(aging_max_grp)
     todos_prontos = prontos == len(pedidos_grupo)
 
     with surface(f"{chave_grupo}_row"):
@@ -574,8 +613,10 @@ def _render_grupo_cliente(servico, contexto, grupo_chave: str, pedidos_grupo: li
             st.write(f"Prazo: {prazo_urgente_br}")
             if em_sep_grupo:
                 st.caption(f"Em sep.: {em_sep_grupo}")
-            if algum_atrasado:
-                status_badge("Atrasado", tone="danger")
+            with st.container(horizontal=True, gap="small"):
+                status_badge(f"{aging_max_grp}d úteis", tone=aging_tom_grp)
+                if algum_atrasado:
+                    status_badge("Atrasado", tone="danger")
         with c6:
             envio = st.selectbox(
                 "Envio do cliente",
@@ -677,3 +718,103 @@ def _render_grupo_cliente(servico, contexto, grupo_chave: str, pedidos_grupo: li
                     "shipping.manage",
                 )
             st.rerun()
+
+
+def _render_painel_indicadores_divergencias(
+    servico,
+    contexto,
+    fila_aguardando: list[dict],
+    fila_despachados: list[dict],
+) -> None:
+    """Painel Etapa 2: aging em dias úteis, tempos reais confirmados e divergências operacionais."""
+    resumo = resumir_expedicao_operacional(fila_aguardando, fila_despachados)
+    faixas = resumo["faixas"]
+
+    st.subheader("Aging da fila atual (dias úteis · seg–sex)", anchor=False)
+    a1, a2, a3, a4 = st.columns(4, gap="small")
+    with a1:
+        metric_card("No prazo (0–1d)", str(faixas["no_prazo"]), key="exp_ind_01", note="Dentro do ciclo normal", tone="success", width="stretch")
+    with a2:
+        metric_card("Atenção (2–3d)", str(faixas["atencao"]), key="exp_ind_23", note="Monitorar separação", tone="warning", width="stretch")
+    with a3:
+        metric_card("Crítico (4+ d)", str(faixas["critico"]), key="exp_ind_4p", note="Prioridade máxima", tone="danger" if faixas["critico"] else "neutral", width="stretch")
+    with a4:
+        media_txt = f"{resumo['aging_medio_dias_uteis']:.1f}".replace(".", ",")
+        metric_card(
+            "Aging médio / máx.",
+            f"{media_txt}d",
+            key="exp_ind_media",
+            note=f"Máximo: {resumo['aging_max_dias_uteis']}d úteis · {resumo['prontos']} pronto(s)",
+            tone="info",
+            width="stretch",
+        )
+
+    st.subheader("Indicadores reais de atendimento (despachos confirmados)", anchor=False)
+    if resumo["total_despachados_confirmados"] == 0:
+        st.info(
+            "Ainda não há despachos confirmados no app para calcular tempo real de separação, "
+            "tempo de despacho ou taxa no prazo. Assim que os primeiros pedidos forem despachados, "
+            "os indicadores aparecerão aqui automaticamente."
+        )
+    else:
+        t1, t2, t3 = st.columns(3, gap="small")
+        with t1:
+            sep_h = resumo["tempo_medio_separacao_horas"]
+            sep_txt = f"{sep_h:.1f}h".replace(".", ",") if sep_h is not None else "—"
+            metric_card("Tempo médio de separação", sep_txt, key="exp_ind_tsep", note="Entre detecção e marcação pronta", tone="info", width="stretch")
+        with t2:
+            desp_d = resumo["tempo_medio_despacho_dias_uteis"]
+            desp_txt = f"{desp_d:.1f}d".replace(".", ",") if desp_d is not None else "—"
+            metric_card("Tempo médio até despacho", desp_txt, key="exp_ind_tdesp", note="Em dias úteis desde o pedido", tone="info", width="stretch")
+        with t3:
+            taxa = resumo["taxa_no_prazo_pct"]
+            taxa_txt = f"{taxa:.1f}%".replace(".", ",") if taxa is not None else "—"
+            metric_card("Atendimento no prazo", taxa_txt, key="exp_ind_taxa", note=f"Base: {resumo['total_despachados_confirmados']} despacho(s)", tone="success", width="stretch")
+
+    st.subheader("Divergências de conferência na expedição", anchor=False)
+    try:
+        divergencias = servico.auth.rpc("expedicao_divergencias", {}, "shipping.manage") or []
+    except AppError as exc:
+        st.warning(f"Não foi possível consultar divergências de conferência: {exc}")
+        divergencias = []
+
+    if not divergencias:
+        st.caption("Nenhuma divergência de conferência pendente na fila atual.")
+    else:
+        linhas_div = [
+            {
+                "Pedido": d.get("pedido"),
+                "Data do pedido": _formatar_data_br(d.get("data_pedido")),
+                "Esperado (un.)": int(round(float(d.get("esperado_qtd") or 0))),
+                "Conferido (un.)": int(round(float(d.get("conferido_qtd") or 0))),
+                "Atualizado em": _formatar_data_hora_br(d.get("atualizado_em")),
+                "Observação": d.get("observacao") or "—",
+            }
+            for d in divergencias
+        ]
+        tabela_legivel(linhas_div, hide_index=True, width="stretch")
+
+    st.subheader("Qualidade cadastral no GestãoClick (SKUs sem categoria)", anchor=False)
+    skus_sem_cat: list[dict] = []
+    if contexto.can("inventory.view"):
+        try:
+            from web.real_catalog_stock_page import consultar_catalogo_real
+
+            foto = consultar_catalogo_real(servico.auth)
+            if isinstance(foto, dict) and foto.get("rows"):
+                skus_sem_cat = detectar_skus_sem_categoria(foto["rows"])
+        except Exception:
+            skus_sem_cat = []
+    else:
+        st.caption("Permissão de visualização de estoque necessária para inspecionar categorias do catálogo.")
+        return
+
+    if not skus_sem_cat:
+        st.caption("Todos os produtos ativos do catálogo sincronizado possuem categoria preenchida no GestãoClick.")
+    else:
+        st.caption(
+            f"{len(skus_sem_cat)} produto(s) ativo(s) sem categoria no GestãoClick. "
+            "Ajuste o cadastro no ERP; a sincronização automática reflete a correção em até 15 minutos."
+        )
+        tabela_legivel(skus_sem_cat, hide_index=True, width="stretch")
+

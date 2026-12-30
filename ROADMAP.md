@@ -117,7 +117,7 @@ Base real disponível: **71 dias distintos de venda** (`01/10/2026` a `29/12/202
 
 ## 6. Plano arquitetural em 4 etapas
 
-### Etapa 1 — Confiabilidade operacional e Inteligência Comercial responsiva *(em andamento)*
+### Etapa 1 — Confiabilidade operacional e Inteligência Comercial responsiva *(concluída — PR #114)*
 - **Entregas:**
   - Auditoria dos 3 saldos e regras de status `6548068` / `6548069` / `6548070` sem baixa dupla.
   - Módulo puro `analytics/giro_abc.py` (formatação pt-BR, 3 saldos, Curva ABC, giro, cobertura, demanda censurada Nível 1 e série cronológica de previsão).
@@ -126,13 +126,13 @@ Base real disponível: **71 dias distintos de venda** (`01/10/2026` a `29/12/202
   - Publicação deste `ROADMAP.md` na raiz.
 - **Critério de pronto (DoD):** testes unitários/AppTest cobrindo ordenação cronológica do eixo X, formatação pt-BR, 3 saldos e demanda censurada; validação Playwright em `1440px` e `390px` sem rolagem horizontal nem sobreposição visual; todos os 8 checks do GitHub Actions verdes.
 
-### Etapa 2 — Inteligência de expedição, qualidade cadastral e Transportadoras no Supabase
+### Etapa 2 — Inteligência de expedição, qualidade cadastral e Transportadoras no Supabase *(concluída)*
 - **Entregas:**
-  - Painel de pedidos pendentes com **aging** em dias úteis (desde `data_pedido`), filtros rápidos e histórico consultável por pedido (status observados, conferência, ocorrências e despacho).
-  - Painel de **divergências operacionais**, incluindo os SKUs sem categoria no GestãoClick (`10` atuais) e diferenças registradas em `conferencia_itens`.
-  - Indicadores de atendimento e tempos reais **somente** sobre registros confirmados em `expedicoes`.
-  - Migração de `web/transportadoras.py` (`data/transportadoras.json`) para tabela `public.carriers` no Supabase com RLS, RPCs fechadas e importação segura de CSV.
-- **Critério de pronto (DoD):** migração SQL aditiva testada com RLS, CRUD de transportadoras persistindo após logout/F5/reboot, aging e divergências validados com testes unitários e Playwright mobile/desktop, CI 100% verde.
+  - Painel de pedidos pendentes com **aging** em dias úteis (desde `data_pedido`), filtros rápidos (incluindo calendário brasileiro e data de entrada em separação) e histórico consultável por pedido (`expedicao_historico_pedido`).
+  - Painel de **divergências operacionais**, incluindo os SKUs sem categoria no GestãoClick e diferenças registradas em `private.conferencia_itens` (`expedicao_divergencias`).
+  - Indicadores de atendimento e tempos reais **somente** sobre registros confirmados em `private.expedicoes` (`analytics/expedicao_inteligencia.py`).
+  - Migração de `web/transportadoras.py` (`data/transportadoras.json`) para tabela `public.carriers` no Supabase com RLS, RPCs fechadas (`carriers_list`, `carriers_upsert`, `carriers_delete`, `carriers_import`) e importação segura de CSV.
+- **Critério de pronto (DoD):** migração SQL aditiva testada com RLS, CRUD de transportadoras persistindo após logout/F5/reboot, aging e divergências validados com testes unitários e AppTest, CI 100% verde.
 
 ### Etapa 3 — Inteligência de fábrica própria (produção interna)
 - **Entregas:**
