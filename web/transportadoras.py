@@ -1,8 +1,8 @@
 """Cadastro e consulta rápida de transportadoras e excursões por cidade e estado.
 
-Mantém o visual nativo atual do aplicativo (Streamlit). Os registros são salvos
-em um arquivo JSON local por organização; quando executado em nuvem efêmera, use
-a exportação CSV para backup ou migre para tabela no Supabase.
+Os registros são persistidos por organização na tabela `public.carriers` do Supabase
+via RPCs fechadas (`carriers_list`, `carriers_upsert`, `carriers_delete`, `carriers_import`)
+com RLS ativo, mantendo exportação/importação CSV validada.
 """
 
 from __future__ import annotations
@@ -19,7 +19,8 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
-from web.theme import metric_card, page_header
+from web.errors import AppError
+from web.theme import metric_card, page_header, status_badge
 
 FUSO_FORTALEZA = ZoneInfo("America/Fortaleza")
 
@@ -127,7 +128,7 @@ def filtrar_transportadoras(
 
 
 def carregar_transportadoras(caminho: Path | None = None) -> list[dict[str, Any]]:
-    """Lê a lista salva em JSON local; se não existir, retorna lista vazia."""
+    """Lê uma lista de transportadoras em JSON local (utilitário legado/migração)."""
     alvo = caminho or ARQUIVO_PADRAO
     if not alvo.exists():
         return []
@@ -139,7 +140,7 @@ def carregar_transportadoras(caminho: Path | None = None) -> list[dict[str, Any]
 
 
 def salvar_transportadoras(registros: list[dict[str, Any]], caminho: Path | None = None) -> bool:
-    """Grava a lista em JSON local. Retorna False se o disco estiver somente leitura."""
+    """Grava uma lista de transportadoras em JSON local (utilitário legado/backup)."""
     alvo = caminho or ARQUIVO_PADRAO
     try:
         alvo.parent.mkdir(parents=True, exist_ok=True)
@@ -173,31 +174,95 @@ def gerar_csv_transportadoras(registros: list[dict[str, Any]]) -> bytes:
     return buffer.getvalue().encode("utf-8-sig")
 
 
-def _obter_registros() -> list[dict[str, Any]]:
-    """Carrega os registros em session_state uma vez e sincroniza após alterações."""
-    if "_transportadoras_registros" not in st.session_state:
-        st.session_state["_transportadoras_registros"] = carregar_transportadoras()
-    return st.session_state["_transportadoras_registros"]
+def parse_csv_transportadoras(conteudo: bytes | str) -> tuple[list[dict[str, Any]], list[str]]:
+    """Lê e valida um CSV exportado pelo app (delimitador `;` ou `,`)."""
+    texto = conteudo.decode("utf-8-sig", errors="replace") if isinstance(conteudo, (bytes, bytearray)) else str(conteudo)
+    linhas = [ln for ln in texto.splitlines() if ln.strip()]
+    if not linhas:
+        return ([], ["O arquivo CSV está vazio."])
+    delimitador = ";" if linhas[0].count(";") >= linhas[0].count(",") else ","
+    reader = csv.DictReader(io.StringIO("\n".join(linhas)), delimiter=delimitador)
+    validos: list[dict[str, Any]] = []
+    erros: list[str] = []
+
+    def _pegar(row: dict[str, Any], *chaves: str) -> str:
+        mapa = {normalizar_texto(k): v for k, v in row.items() if k is not None}
+        for c in chaves:
+            val = mapa.get(normalizar_texto(c))
+            if val is not None and str(val).strip():
+                return str(val).strip()
+        return ""
+
+    for idx, row in enumerate(reader, start=2):
+        nome = _pegar(row, "Nome", "Transportadora", "Transportadora / Excursão")
+        estados_raw = _pegar(row, "Estados", "UF", "UFs")
+        cidades_raw = _pegar(row, "Cidades atendidas", "Cidades")
+        if not nome and not estados_raw and not cidades_raw:
+            continue
+        estados = [u.strip().upper() for u in estados_raw.replace(";", ",").split(",") if u.strip()]
+        try:
+            item = validar_transportadora(
+                nome=nome,
+                estados=estados,
+                cidades_texto=cidades_raw,
+                recebimento=_pegar(row, "Dias de recebimento", "Recebimento"),
+                entrega=_pegar(row, "Dias de entrega", "Entrega no destino", "Entrega"),
+                endereco=_pegar(row, "Endereço / Box", "Endereco / Box", "Endereço", "Endereco"),
+                telefone=_pegar(row, "Telefone", "WhatsApp"),
+                observacoes=_pegar(row, "Observações", "Observacoes"),
+            )
+            validos.append(item)
+        except ValueError as exc:
+            erros.append(f"Linha {idx}: {exc}")
+    return (validos, erros)
 
 
-def _persistir_registros(registros: list[dict[str, Any]]) -> None:
-    """Atualiza a sessão e tenta salvar em disco, avisando se estiver somente leitura."""
-    st.session_state["_transportadoras_registros"] = registros
-    if not salvar_transportadoras(registros):
-        st.warning(
-            "Os dados ficaram salvos nesta sessão, mas não foi possível gravar em disco. "
-            "Use o botão Exportar CSV para guardar um backup."
-        )
+def _payload_rpc_carrier(registro: dict[str, Any], *, incluir_id: bool) -> dict[str, Any]:
+    """Monta apenas os campos aceitos pelas RPCs `carriers_upsert` / `carriers_import`."""
+    payload = {
+        "nome": registro.get("nome", ""),
+        "telefone": registro.get("telefone", ""),
+        "estados": list(registro.get("estados", [])),
+        "cidades": list(registro.get("cidades", [])),
+        "recebimento": registro.get("recebimento", ""),
+        "entrega": registro.get("entrega", ""),
+        "endereco": registro.get("endereco", ""),
+        "observacoes": registro.get("observacoes", ""),
+    }
+    if incluir_id and registro.get("id"):
+        payload["id"] = str(registro["id"])
+    return payload
+
+
+def _permissao_leitura(contexto: Any) -> str:
+    return "shipping.manage" if contexto.can("shipping.manage") else "inventory.view"
+
+
+def _carregar_supabase(servico: Any, contexto: Any) -> list[dict[str, Any]]:
+    """Consulta a lista de transportadoras da organização no Supabase."""
+    perm = _permissao_leitura(contexto)
+    dados = servico.auth.rpc("carriers_list", {}, perm)
+    return dados if isinstance(dados, list) else []
 
 
 def transportadoras(servico: Any, contexto: Any) -> None:
-    """Tela de consulta e cadastro de transportadoras e excursões (aba 9)."""
-    page_header(
-        "Transportadoras",
-        "Consulta rápida de transportadoras e excursões por cidade e estado, além de Correios, motoboy e retirada.",
-    )
+    """Tela de consulta e cadastro de transportadoras e excursões persistida no Supabase."""
+    cab_esq, cab_dir = st.columns([3.2, 1.5], gap="small", vertical_alignment="center")
+    with cab_esq:
+        page_header(
+            "Transportadoras",
+            "Consulta rápida de transportadoras e excursões por cidade e estado, salva no Supabase por organização.",
+        )
+    with cab_dir:
+        with st.container(horizontal=True, horizontal_alignment="right", vertical_alignment="center"):
+            status_badge("Salvo no Supabase", tone="success")
 
-    registros = _obter_registros()
+    pode_editar = bool(contexto.can("shipping.manage"))
+    try:
+        registros = _carregar_supabase(servico, contexto)
+    except AppError as exc:
+        st.error(str(exc))
+        return
 
     # --- Filtros de consulta imediata ---
     col_uf, col_cidade, col_nome, col_limpar = st.columns([1.2, 2.2, 2.0, 0.9])
@@ -280,6 +345,10 @@ def transportadoras(servico: Any, contexto: Any) -> None:
             key="transp_exportar_csv",
         )
 
+    if not pode_editar:
+        st.caption("Modo somente consulta. Para cadastrar ou editar transportadoras, solicite permissão de Expedição.")
+        return
+
     # --- Cadastro de nova transportadora ---
     with st.expander("Cadastrar nova transportadora / excursão", expanded=not registros):
         with st.form("form_nova_transportadora", clear_on_submit=True):
@@ -325,12 +394,15 @@ def transportadoras(servico: Any, contexto: Any) -> None:
                         novo_telefone,
                         novas_obs,
                     )
-                except ValueError as erro:
+                    servico.auth.rpc(
+                        "carriers_upsert",
+                        {"p_item": _payload_rpc_carrier(registro, incluir_id=False)},
+                        "shipping.manage",
+                    )
+                except (ValueError, AppError) as erro:
                     st.error(str(erro))
                 else:
-                    atualizada = [*registros, registro]
-                    _persistir_registros(atualizada)
-                    st.success(f"Transportadora **{registro['nome']}** cadastrada com sucesso.")
+                    st.success(f"Transportadora **{registro['nome']}** salva no Supabase.")
                     st.rerun()
 
     # --- Edição e exclusão ---
@@ -379,15 +451,53 @@ def transportadoras(servico: Any, contexto: Any) -> None:
                                 ed_nome, ed_ufs, ed_cidades, ed_rec, ed_ent, ed_end, ed_tel, ed_obs,
                                 registro_id=selecionado_id,
                             )
-                        except ValueError as erro:
+                            servico.auth.rpc(
+                                "carriers_upsert",
+                                {"p_item": _payload_rpc_carrier(novo_item, incluir_id=True)},
+                                "shipping.manage",
+                            )
+                        except (ValueError, AppError) as erro:
                             st.error(str(erro))
                         else:
-                            nova_lista = [novo_item if r["id"] == selecionado_id else r for r in registros]
-                            _persistir_registros(nova_lista)
-                            st.success("Alterações salvas.")
+                            st.success("Alterações salvas no Supabase.")
                             st.rerun()
                     if excluir_ed:
-                        nova_lista = [r for r in registros if r["id"] != selecionado_id]
-                        _persistir_registros(nova_lista)
-                        st.success("Cadastro excluído.")
+                        try:
+                            servico.auth.rpc("carriers_delete", {"p_id": selecionado_id}, "shipping.manage")
+                        except AppError as erro:
+                            st.error(str(erro))
+                        else:
+                            st.success("Cadastro excluído do Supabase.")
+                            st.rerun()
+
+    # --- Importação segura de CSV ---
+    with st.expander("Importar backup CSV para o Supabase"):
+        st.caption("Aceita o CSV exportado pelo app (colunas Nome, Estados, Cidades atendidas...). Registros com mesmo nome são atualizados.")
+        arquivo_csv = st.file_uploader(
+            "Selecione um arquivo CSV",
+            type=["csv"],
+            key="transp_importar_csv_upload",
+        )
+        if arquivo_csv is not None:
+            validos, erros = parse_csv_transportadoras(arquivo_csv.getvalue())
+            if erros:
+                st.warning(f"{len(erros)} linha(s) ignorada(s) por validação: " + " | ".join(erros[:3]))
+            if validos:
+                st.info(f"{len(validos)} transportadora(s) pronta(s) para importar no Supabase.")
+                if st.button("Confirmar importação no Supabase", key="transp_confirmar_import_csv", type="primary"):
+                    try:
+                        res = servico.auth.rpc(
+                            "carriers_import",
+                            {"p_items": [_payload_rpc_carrier(r, incluir_id=False) for r in validos]},
+                            "shipping.manage",
+                        ) or {}
+                    except AppError as erro:
+                        st.error(str(erro))
+                    else:
+                        st.success(
+                            f"Importação concluída: {res.get('imported', 0)} nova(s) e {res.get('updated', 0)} atualizada(s)."
+                        )
                         st.rerun()
+            elif not erros:
+                st.info("Nenhuma transportadora válida encontrada no CSV.")
+
