@@ -35,6 +35,14 @@ def _http_app_error(error: AppError, response: HTTPResponse) -> AppError:
     """Anexa somente metadados técnicos já extraídos e validados da resposta HTTP."""
     error.http_status = response.status
     error.sqlstate = response.sqlstate
+    error.reason_code = f"http_{response.status}"
+    return error
+
+
+def _transport_error(message: str, reason_code: str) -> ServiceUnavailable:
+    """Cria erro de transporte com código técnico fixo, sem URL, corpo ou token."""
+    error = ServiceUnavailable(message)
+    error.reason_code = reason_code
     return error
 
 
@@ -55,7 +63,10 @@ def _http_request(
         with opener.open(request, timeout=timeout) as response:
             body = response.read(MAX_RESPONSE_BYTES + 1)
             if len(body) > MAX_RESPONSE_BYTES:
-                raise ServiceUnavailable("A resposta excedeu o limite permitido. Reduza o período consultado.")
+                raise _transport_error(
+                    "A resposta excedeu o limite permitido. Reduza o período consultado.",
+                    "response_too_large",
+                )
             return HTTPResponse(response.status, body)
     except urllib.error.HTTPError as exc:
         # O corpo pode conter informações internas. Extrair somente SQLSTATE
@@ -74,8 +85,16 @@ def _http_request(
         finally:
             exc.close()
         return HTTPResponse(status, b"", sqlstate)
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise ServiceUnavailable("Não foi possível acessar o Supabase. Tente novamente.") from None
+    except TimeoutError:
+        raise _transport_error("Não foi possível acessar o Supabase. Tente novamente.", "timeout") from None
+    except urllib.error.URLError as exc:
+        is_timeout = isinstance(getattr(exc, "reason", None), TimeoutError)
+        raise _transport_error(
+            "Não foi possível acessar o Supabase. Tente novamente.",
+            "timeout" if is_timeout else "network_error",
+        ) from None
+    except OSError:
+        raise _transport_error("Não foi possível acessar o Supabase. Tente novamente.", "network_error") from None
 
 
 class _HTTPTransport:
@@ -150,8 +169,10 @@ class SupabaseAPI:
             raise AppError("Os dados enviados contêm um valor inválido.") from None
         try:
             response = self._transport(method, self.settings.supabase_url + path, headers, data, self.settings.timeout_seconds)
-        except (TimeoutError, OSError):
-            raise ServiceUnavailable("Não foi possível acessar o Supabase. Tente novamente.") from None
+        except TimeoutError:
+            raise _transport_error("Não foi possível acessar o Supabase. Tente novamente.", "timeout") from None
+        except OSError:
+            raise _transport_error("Não foi possível acessar o Supabase. Tente novamente.", "network_error") from None
         if response.status == 429:
             raise _http_app_error(RateLimited("Muitas tentativas. Aguarde alguns minutos antes de tentar novamente."), response)
         if response.status in {401, 403}:
@@ -159,18 +180,18 @@ class SupabaseAPI:
             raise _http_app_error(error("Acesso negado ou sessão encerrada. Entre novamente ou consulte o Master."), response)
         if 400 <= response.status < 500:
             if path.startswith("/auth/v1/") and not administrative:
-                raise AuthenticationError("Não foi possível autenticar ou atualizar a conta. Confira os dados.")
+                raise _http_app_error(AuthenticationError("Não foi possível autenticar ou atualizar a conta. Confira os dados."), response)
             raise _http_app_error(AppError("A operação foi recusada. Confira os dados e as permissões."), response)
         if not 200 <= response.status < 300:
             raise _http_app_error(ServiceUnavailable("O serviço está indisponível. Tente novamente mais tarde."), response)
         if len(response.body) > MAX_RESPONSE_BYTES:
-            raise ServiceUnavailable("A resposta excedeu o limite permitido.")
+            raise _transport_error("A resposta excedeu o limite permitido.", "response_too_large")
         if not response.body:
             return None
         try:
             return json.loads(response.body, parse_constant=_reject_constant)
         except (ValueError, UnicodeError):
-            raise ServiceUnavailable("O serviço retornou uma resposta inválida.") from None
+            raise _transport_error("O serviço retornou uma resposta inválida.", "invalid_json") from None
 
     def auth(
         self, method: str, path: str, payload: dict | None = None, access_token: str | None = None,

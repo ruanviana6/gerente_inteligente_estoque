@@ -332,7 +332,7 @@ def test_paginas_estaveis_em_ordem_diferente():
     assert catalogo_a["p_rows"] == catalogo_b["p_rows"]
     assert catalogo_a["p_expected_stock"] == catalogo_b["p_expected_stock"]
     stages = [payload["p_payload"] for _, payload in first.calls if payload.get("p_action") == "stage"]
-    assert [len(stage["p_rows"]) for stage in stages] == [100, 100, 1]
+    assert [len(stage["p_rows"]) for stage in stages] == [50, 50, 50, 50, 1]
 
 
 @pytest.mark.parametrize("override", [

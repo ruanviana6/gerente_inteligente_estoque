@@ -82,6 +82,16 @@ def _vigiar_autorizacao(servico: Any, assinatura: tuple, execucao: int) -> None:
         st.rerun(scope="app")
 
 
+@st.fragment(run_every="300s")
+def _auto_atualizar_dados(execucao: int) -> None:
+    """Recarrega a tela a cada 5 minutos lendo apenas a base sincronizada no Supabase."""
+    if st.session_state.get("_auto_refresh_execution") != execucao:
+        st.session_state["_auto_refresh_execution"] = execucao
+        return
+    if st.session_state.get("_auto_refresh_ativo", True):
+        st.rerun(scope="app")
+
+
 def _recuperacao(servico: Any) -> None:
     """Oferece o fluxo por código somente quando o proprietário habilitou e-mail."""
     configuracao = getattr(getattr(servico.auth, "api", None), "settings", None)
@@ -214,6 +224,11 @@ def _login(servico: Any) -> None:
                     if lembrar and contexto is not None and hasattr(servico.auth, "remember_browser"):
                         try:
                             set_browser_cookie(servico.auth.remember_browser())
+                        except AuthorizationError:
+                            st.session_state["_persistence_notice"] = (
+                                "Você entrou, mas o login persistente foi recusado pelo backend (HTTP 403). "
+                                "Confira se SUPABASE_BACKEND_SECRET nos Secrets do app corresponde ao cadastro do Supabase."
+                            )
                         except AppError:
                             st.session_state["_persistence_notice"] = (
                                 "Você entrou, mas não foi possível lembrar este navegador. "
@@ -322,6 +337,9 @@ def _area_autenticada(servico: Any) -> None:
     permitidas = {nome: permitidas[nome] for nome in ordem if nome in permitidas}
     if _perfil(contexto, "role") == "Master" or any(contexto.can(p) for p in ADMIN_PERMISSIONS):
         permitidas["Administração"] = _administracao
+    pendente = st.session_state.pop("_pagina_pendente", None)
+    if pendente in permitidas:
+        st.session_state["_pagina"] = pendente
     if st.session_state.get("_pagina") == "Painel":
         st.session_state["_pagina"] = "Visão Geral"
     anterior = st.session_state.get("_pagina")
@@ -341,8 +359,15 @@ def _area_autenticada(servico: Any) -> None:
             with st.container(key="flatter_navigation"):
                 pagina = st.radio("Navegação", list(permitidas), key="_pagina")
         st.divider()
+        st.toggle(
+            "Atualização automática (5 min)",
+            value=True,
+            key="_auto_refresh_ativo",
+            help="Atualiza os quadros em tela a cada 5 minutos a partir da base sincronizada no Supabase.",
+        )
         _conta(servico, contexto)
     _vigiar_autorizacao(servico, assinatura, execucao)
+    _auto_atualizar_dados(execucao)
     # A ação global fica disponível em todas as áreas. O rerun recarrega a
     # página atual a partir da cópia autorizada no Supabase; para Master,
     # também recalcula o resumo compartilhado sem consultar o ERP diretamente.

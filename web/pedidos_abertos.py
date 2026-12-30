@@ -61,8 +61,16 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
 
     escopo = {"p_source_id": fonte, "p_store_id": loja}
     st.subheader("Pedidos que ainda podem sair")
-    st.caption(f"Loja {loja} · Em separação mostra unidades aguardando saída. Em andamento mostra unidades que ainda podem seguir para separação.")
-    if st.button("Atualizar últimos 7 dias no GestãoClick", key=f"pedidos_abertos_{fonte}_{loja}"):
+    st.caption(
+        f"Loja {loja} · Em separação mostra unidades aguardando saída. "
+        "Em andamento mostra unidades que ainda podem seguir para separação. "
+        "Os números acompanham a sincronização automática no Supabase."
+    )
+    if st.button(
+        "Atualizar últimos 7 dias agora (opcional)",
+        key=f"pedidos_abertos_{fonte}_{loja}",
+        help="Atualização imediata sob demanda no GestãoClick (somente leitura).",
+    ):
         try:
             conferir()
             momento = datetime.now(timezone.utc)
@@ -83,18 +91,25 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
     salvo = auth.rpc("pedidos_abertos_ler", escopo, "inventory.view")
     conferir()
     if not salvo:
-        st.info("A consulta anterior agrupava situações. Atualize os últimos 7 dias para ver as duas quantidades por produto.")
+        st.info("Aguardando a primeira sincronização de pedidos da loja no Supabase.")
         return
     hora = datetime.fromisoformat(salvo["consultado_em"]).astimezone(ZoneInfo("America/Fortaleza"))
     inicio, fim = (date.fromisoformat(salvo[c]) for c in ("inicio", "fim"))
-    st.caption(f"Pedidos datados de {inicio:%d/%m/%Y} a {fim:%d/%m/%Y} · Situação consultada em {hora:%d/%m/%Y às %H:%M} (Fortaleza).")
+    origem_txt = "sincronização automática" if salvo.get("origem") == "sync_automatico" else "consulta sob demanda"
+    st.caption(
+        f"Pedidos datados de {inicio:%d/%m/%Y} a {fim:%d/%m/%Y} · "
+        f"Atualizado em {hora:%d/%m/%Y às %H:%M} (Fortaleza · {origem_txt})."
+    )
     separacao, andamento = st.columns(2)
     separacao.metric("Unidades em separação", total_unidades(salvo["produtos"], "separacao"))
     andamento.metric("Unidades em andamento", total_unidades(salvo["produtos"], "andamento"))
     if foto:
         data_saldo = foto["created_at"].astimezone(ZoneInfo("America/Fortaleza")).date()
         if (hoje_local().date() - data_saldo).days > IDADE_MAXIMA_SALDO_DIAS:
-            st.warning(f"O último saldo é de {data_saldo:%d/%m/%Y}. Atualize o catálogo na aba Estoque antes de planejar a reposição.")
+            st.caption(
+                f"Último snapshot de saldo em {data_saldo:%d/%m/%Y}. "
+                "A sincronização automática atualiza catálogo e vendas a cada 15 min no horário comercial."
+            )
     saldos = {r["Produto (ID)"]: r for r in foto["rows"]} if foto else {}
     linhas = []
     for item in salvo["produtos"]:

@@ -458,6 +458,11 @@ def _tendencias(servico: Any, contexto: Any) -> None:
     _tabela(painel.loc[painel["status"].isin(["Parado", "Excesso"])], colunas, key="tendencias_excesso")
 
 
+def _agendar_navegacao(destino: str) -> None:
+    """Agenda troca de aba antes do próximo st.radio(_pagina), evitando erro de widget."""
+    st.session_state["_pagina_pendente"] = destino
+
+
 def _relatorios(servico: Any, contexto: Any) -> None:
     """Central de relatórios no layout Stitch com fechamento mensal real."""
     page_header("Relatórios", "Exportação gerencial, fechamento mensal e histórico auditável.")
@@ -474,9 +479,14 @@ def _relatorios(servico: Any, contexto: Any) -> None:
                 st.caption(tag)
                 st.markdown(f"**{titulo}**")
                 st.caption(desc)
-                if st.button("Abrir visão", key=f"btn_{chave}", type="primary", width="stretch"):
-                    st.session_state["_pagina"] = destino
-                    st.rerun()
+                st.button(
+                    "Abrir visão",
+                    key=f"btn_{chave}",
+                    type="primary",
+                    width="stretch",
+                    on_click=_agendar_navegacao,
+                    args=(destino,),
+                )
     r_c4, r_c5, _ = st.columns(3, gap="small")
     cards_base = [
         (r_c4, "COMPRAS", "Recomendações de reposição", "Quantidades sugeridas em caixas e data limite.", "Reposição Inteligente", "rel_card_rep"),
@@ -488,9 +498,13 @@ def _relatorios(servico: Any, contexto: Any) -> None:
                 st.caption(tag)
                 st.markdown(f"**{titulo}**")
                 st.caption(desc)
-                if st.button("Abrir visão", key=f"btn_{chave}", width="stretch"):
-                    st.session_state["_pagina"] = destino
-                    st.rerun()
+                st.button(
+                    "Abrir visão",
+                    key=f"btn_{chave}",
+                    width="stretch",
+                    on_click=_agendar_navegacao,
+                    args=(destino,),
+                )
     st.subheader("Relatório mensal")
     st.markdown("### Fechamento mensal")
     anterior = hoje_local().replace(day=1) - pd.Timedelta(days=1)
@@ -591,17 +605,59 @@ def _importacao(servico: Any, contexto: Any) -> None:
 
 
 
+def _produtos_para_regras(servico: Any, contexto: Any) -> tuple[pd.DataFrame, bool]:
+    """Obtém produtos do lote analítico ou, na ausência de CSV, do catálogo sincronizado no Supabase."""
+    with st.spinner("Carregando produtos autorizados…"):
+        dados = servico.load_inventory("parameters.edit")
+    _validar_contexto(contexto, dados.get("_access_context"))
+    produtos_lote = dados.get("products")
+    if isinstance(produtos_lote, pd.DataFrame) and not produtos_lote.empty:
+        _origem(dados)
+        render_atualidade(dados.get("metadata"))
+        return produtos_lote.set_index("codigo", drop=False), True
+    # Sem lote CSV: carrega automaticamente o catálogo sincronizado no Supabase.
+    if _perfil(contexto, "role") == "Master" and contexto.can("integrations.manage"):
+        from web.real_catalog_stock_page import consultar_catalogo_real
+
+        try:
+            foto = consultar_catalogo_real(servico.auth)
+        except (AuthenticationError, AuthorizationError):
+            raise
+        except (AppError, ValueError, TypeError):
+            foto = None
+        if foto and foto.get("rows"):
+            linhas = []
+            vistos: set[str] = set()
+            for row in foto["rows"]:
+                cod_interno = str(row.get("Código interno") or "").strip()
+                sku = cod_interno if cod_interno and cod_interno != "Não informado" else str(row["Produto (ID)"])
+                if sku in vistos:
+                    sku = str(row["Produto (ID)"])
+                vistos.add(sku)
+                linhas.append({
+                    "codigo": sku,
+                    "nome": str(row.get("Produto") or sku),
+                    "prazo_entrega_dias": 7,
+                    "estoque_seguranca": 0,
+                    "cobertura_alvo_dias": 30,
+                })
+            if linhas:
+                st.caption(
+                    f"Catálogo sincronizado no Supabase (Loja {foto['store_id']} · {len(linhas)} produtos) — "
+                    "não é necessário importar CSV."
+                )
+                return pd.DataFrame(linhas).set_index("codigo", drop=False), False
+    return pd.DataFrame(columns=["codigo", "nome", "prazo_entrega_dias", "estoque_seguranca", "cobertura_alvo_dias"]), False
+
+
 def _parametros(servico: Any, contexto: Any) -> None:
-    """Edita parâmetros de cálculo do gerente, preservando os saldos oficiais."""
+    """Edita parâmetros de cálculo do gerente, preservando os saldos oficiais (com ou sem CSV)."""
     page_header("Regras de Reposição", "Ciclos e embalagens permanecem apenas no Gerente.")
-    dados = _carregar(servico, "parameters.edit", contexto)
-    if dados is None:
-        return
-    produtos = dados["products"].set_index("codigo", drop=False)
     hoje = hoje_local().date()
     regras = servico.replenishment_rules(hoje)
     config = regras["configuration"]
-    with st.expander("Ciclos e referência do caminhão"):
+    produtos, _tem_csv = _produtos_para_regras(servico, contexto)
+    with st.expander("Ciclos e referência do caminhão", expanded=produtos.empty):
         with st.form("configuracao_ciclos"):
             primario = st.number_input("Ciclo principal (dias)", min_value=1, max_value=365, value=config["cycle_primary"])
             alternativo = st.number_input("Ciclo alternativo (dias)", min_value=1, max_value=365, value=config["cycle_alternative"])
@@ -610,6 +666,18 @@ def _parametros(servico: Any, contexto: Any) -> None:
             if st.form_submit_button("Salvar ciclos"):
                 servico.save_replenishment_configuration(primario, alternativo, referencia)
                 st.success("Ciclos atualizados.")
+    atuais = {r["sku"]: r for r in regras.get("rules", [])}
+    if produtos.empty:
+        if atuais:
+            st.subheader("Embalagens cadastradas")
+            _tabela(pd.DataFrame(regras["rules"]), ["sku", "units_per_box", "effective_on", "minimum_lot", "production_multiple", "maximum_units"],
+                    key="embalagens_cadastradas_sem_csv", paginar=False)
+        else:
+            st.info(
+                "Os ciclos acima já podem ser salvos normalmente. "
+                "Para parametrizar produtos individuais e embalagens, aguarde a sincronização do catálogo no Supabase."
+            )
+        return
     codigo = st.selectbox("Produto para parametrizar", list(produtos.index),
                           format_func=lambda sku: f"{sku} · {produtos.loc[sku, 'nome']}")
     item = produtos.loc[codigo]
@@ -626,7 +694,6 @@ def _parametros(servico: Any, contexto: Any) -> None:
                                                "estoque_seguranca": seguranca, "cobertura_alvo_dias": alvo})
             st.success("Parâmetros salvos. Os novos valores serão usados na próxima análise.")
     st.subheader("Embalagens por produto")
-    atuais = {r["sku"]: r for r in regras.get("rules", [])}
     atual = atuais.get(codigo, {})
     if atual:
         st.caption(f"Embalagem vigente: 1 caixa = {atual['units_per_box']} unidades desde {atual['effective_on']}.")

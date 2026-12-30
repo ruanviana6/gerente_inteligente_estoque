@@ -196,12 +196,33 @@ def _historico_real_secundario(servico, contexto, fontes, fotos_cache):
             st.warning(str(erro) if isinstance(erro, GestaoClickError) else 'Não foi possível consultar os dados da loja.')
 
 
+def _ultima_sincronizacao_vendas(servico, contexto) -> tuple[str | None, str | None]:
+    """Lê as datas da última sincronização de vendas no Supabase sem consultar o ERP."""
+    if contexto.profile.role != 'Master' or not contexto.can('trends.view'):
+        return None, None
+    try:
+        fontes = servico.auth.rpc('integration_sources', {}, 'trends.view') or []
+    except (AuthenticationError, AuthorizationError):
+        raise
+    except (AppError, ValueError, TypeError):
+        return None, None
+    for fonte in fontes:
+        if not isinstance(fonte, dict) or not fonte.get('active'):
+            continue
+        if not str(fonte.get('name') or '').casefold().startswith('gestãoclick:'):
+            continue
+        last = fonte.get('last_sync')
+        if isinstance(last, dict):
+            return last.get('period_start'), last.get('period_end')
+    return None, None
+
+
 def visao_geral(servico, contexto):
     """Abre direto com KPIs, atualidade e 'Precisa de atenção hoje', sem cliques prévios."""
     page_header('Visão Geral', 'O que precisa de atenção, por quê e onde conferir.')
 
     dados = servico.dashboard()
-    meta = dados.get('metadata') or {}
+    meta = dict(dados.get('metadata') or {})
     resumo = dados.get('summary')
     fontes = _coletar_fontes_reais(servico, contexto)
     fotos_cache = {}
@@ -222,9 +243,22 @@ def visao_geral(servico, contexto):
         except (AppError, GestaoClickError, ValueError):
             fotos_cache[(fonte, loja_id)] = None
 
+    # Quando não há lote CSV, alimenta a barra de atualidade com os snapshots sincronizados no Supabase.
+    meta_atualidade = dict(meta)
+    if not meta_atualidade.get('snapshot_date') and foto_resumo and foto_resumo.get('created_at'):
+        meta_atualidade['snapshot_date'] = (
+            foto_resumo['created_at'].astimezone(ZoneInfo('America/Fortaleza')).date().isoformat()
+        )
+    if not meta_atualidade.get('period_end') and fontes:
+        sync_ini, sync_fim = _ultima_sincronizacao_vendas(servico, contexto)
+        if sync_ini and not meta_atualidade.get('period_start'):
+            meta_atualidade['period_start'] = sync_ini
+        if sync_fim:
+            meta_atualidade['period_end'] = sync_fim
+
     # --- Barra superior de status ---
     with st.container(horizontal=True, vertical_alignment='center'):
-        render_atualidade(meta, dados.get('calculated_at'))
+        render_atualidade(meta_atualidade, dados.get('calculated_at'))
         if resumo and resumo.get('mode') == 'demo':
             st.caption('DEMO · Amostra de teste — não use para comprar.')
 
