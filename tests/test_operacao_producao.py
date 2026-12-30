@@ -572,3 +572,115 @@ painel_visibilidade_produtos(SimpleNamespace(auth=st.session_state["a"]), st.ses
     assert any(nome == "inactive_products_set" for nome, _ in chamadas)
     assert estado["inativos"] == []
 
+
+def test_expedicao_formatacao_datas_br_e_filtro_periodo():
+    """Datas da Expedição saem em DD/MM/AAAA (Fortaleza) e filtro calendário aceita dia único ou intervalo."""
+    from datetime import date
+
+    from web.expedicao import (
+        _filtrar_linhas_por_periodo,
+        _formatar_data_br,
+        _formatar_data_hora_br,
+    )
+
+    assert _formatar_data_br("2026-11-02") == "02/11/2026"
+    assert _formatar_data_br("2026-10-31T14:30:00Z") == "31/10/2026"
+    assert _formatar_data_br(None) == "—"
+    assert _formatar_data_hora_br("2026-10-31T14:30:00Z") == "31/10/2026 11:30"
+    assert _formatar_data_hora_br("") == ""
+
+    fila = [
+        {"pedido": "1", "data_pedido": "2026-10-30", "em_separacao_em": "2026-10-30T15:00:00Z"},
+        {"pedido": "2", "data_pedido": "2026-11-02", "em_separacao_em": "2026-11-02T13:00:00Z"},
+        {"pedido": "3", "data_pedido": "2026-11-10", "em_separacao_em": "2026-11-10T18:00:00Z"},
+    ]
+    assert len(_filtrar_linhas_por_periodo(fila, (), historico=False)) == 3
+    so_dia = _filtrar_linhas_por_periodo(fila, (date(2026, 11, 2),), historico=False)
+    assert [r["pedido"] for r in so_dia] == ["2"]
+    intervalo = _filtrar_linhas_por_periodo(fila, (date(2026, 10, 30), date(2026, 11, 2)), historico=False)
+    assert [r["pedido"] for r in intervalo] == ["1", "2"]
+
+    hist = [
+        {"pedido": "10", "despachado_em": "2026-11-05T16:00:00Z"},
+        {"pedido": "11", "despachado_em": "2026-11-20T16:00:00Z"},
+    ]
+    hist_filtrado = _filtrar_linhas_por_periodo(hist, (date(2026, 11, 1), date(2026, 11, 10)), historico=True)
+    assert [r["pedido"] for r in hist_filtrado] == ["10"]
+
+
+def test_expedicao_exibe_datas_br_em_separacao_e_filtro_calendario():
+    """Tela de Expedição exibe Prazo e Em sep. em formato brasileiro e filtra pelo calendário."""
+    from datetime import date
+
+    ctx = AccessContext(
+        SimpleNamespace(user_id="op2", organization_id="org2", role="Operador", active=True),
+        frozenset({"shipping.manage"}),
+    )
+    fila = [
+        {
+            "source_id": "src",
+            "loja": "416023",
+            "pedido": "4140010",
+            "pedido_codigo": "21190",
+            "cliente": "CLIENTE TESTE ALPHA",
+            "data_pedido": "2026-10-31",
+            "prazo_data": "2026-11-02",
+            "em_separacao_em": "2026-10-31T14:30:00Z",
+            "separado_em": None,
+            "observacao": None,
+            "atrasado": True,
+            "itens_qtd": 4,
+            "skus_qtd": 2,
+        },
+        {
+            "source_id": "src",
+            "loja": "416023",
+            "pedido": "4140011",
+            "pedido_codigo": "21191",
+            "cliente": "CLIENTE TESTE BETA",
+            "data_pedido": "2026-12-20",
+            "prazo_data": "2026-12-22",
+            "em_separacao_em": "2026-12-20T16:00:00Z",
+            "separado_em": None,
+            "observacao": None,
+            "atrasado": False,
+            "itens_qtd": 2,
+            "skus_qtd": 1,
+        },
+    ]
+
+    class AuthCal:
+        def require(self, perm):
+            return ctx
+
+        def rpc(self, nome, args, perm):
+            if nome == "expedicao_fila":
+                return [p for p in fila if p["atrasado"]] if args.get("p_atrasados") else list(fila)
+            return []
+
+    app = AppTest.from_string("""
+import streamlit as st
+from types import SimpleNamespace
+from web.expedicao import expedicao
+expedicao(SimpleNamespace(auth=st.session_state["a"]), st.session_state["c"])
+""")
+    app.session_state["a"] = AuthCal()
+    app.session_state["c"] = ctx
+    app.run()
+    assert not app.exception
+
+    textos_md = [m.value for m in app.markdown]
+    textos_cap = [c.value for c in app.caption]
+    assert any("Prazo: 02/11/2026" in t for t in textos_md)
+    assert any("Em sep.: 31/10/2026 11:30" in t for t in textos_cap)
+    assert any("Pedido 31/10/2026" in t for t in textos_cap)
+    assert not any("2026-11-02" in t for t in textos_md + textos_cap)
+
+    cal = next(d for d in app.date_input if d.key == "exp_calendario_aguardando")
+    cal.set_value((date(2026, 12, 20), date(2026, 12, 20))).run()
+    assert not app.exception
+    textos_pos = [m.value for m in app.markdown]
+    assert any("#21191" in t for t in textos_pos)
+    assert not any("#21190" in t for t in textos_pos)
+
+
