@@ -407,7 +407,10 @@ begin
       left join public.app_users u
         on u.user_id = e.despachado_por and u.organization_id = org
       left join codigos cd
-        using (organization_id, source_id, loja, pedido)
+        on cd.organization_id = e.organization_id
+       and cd.source_id = e.source_id
+       and cd.loja = e.loja
+       and cd.pedido = e.pedido
       where e.organization_id = org and e.despachado_em is not null
       order by e.despachado_em desc, e.source_id, e.loja, e.pedido
       limit 50 offset p_offset
