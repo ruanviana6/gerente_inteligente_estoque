@@ -383,7 +383,8 @@ def visao_geral(servico, contexto):
         st.warning('Este resumo pertence à atualização anterior. Dados, parâmetros ou embalagens mudaram; confira a data antes de decidir.')
 
     # --- 2. Central de atenção ao vivo + Detector de anomalias (Supabase) ---
-    _render_central_atencao_e_anomalias(servico, contexto, fotos_cache)
+    if fontes or resumo is None:
+        _render_central_atencao_e_anomalias(servico, contexto, fotos_cache)
 
     # --- 2b. Alertas do resumo legado (quando houver lote CSV carregado) ---
     if resumo:
