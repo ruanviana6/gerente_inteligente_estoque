@@ -872,8 +872,9 @@ def _administracao(servico: Any, contexto: Any) -> None:
         opcoes["Integrações"] = integracoes
     if master:
         opcoes["Usuários e permissões"] = _usuarios_e_permissoes
-    if contexto.can("parameters.edit"):
+    if master and contexto.can("parameters.edit"):
         opcoes["Produtos no app"] = painel_visibilidade_produtos
+    if contexto.can("parameters.edit"):
         opcoes["Regras de Reposição"] = _parametros
     if contexto.can("inventory.import"):
         opcoes["Importação CSV"] = _importacao
