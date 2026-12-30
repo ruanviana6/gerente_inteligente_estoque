@@ -617,10 +617,11 @@ def _produtos_para_regras(servico: Any, contexto: Any) -> tuple[pd.DataFrame, bo
         return produtos_lote.set_index("codigo", drop=False), True
     # Sem lote CSV: carrega automaticamente o catálogo sincronizado no Supabase.
     if _perfil(contexto, "role") == "Master" and contexto.can("integrations.manage"):
+        from web.product_visibility import aplicar_filtro_inativos_foto
         from web.real_catalog_stock_page import consultar_catalogo_real
 
         try:
-            foto = consultar_catalogo_real(servico.auth)
+            foto = aplicar_filtro_inativos_foto(servico.auth, consultar_catalogo_real(servico.auth))
         except (AuthenticationError, AuthorizationError):
             raise
         except (AppError, ValueError, TypeError):
@@ -864,6 +865,7 @@ def _administracao(servico: Any, contexto: Any) -> None:
                 key="flatter_page_header_admin")
     master = _perfil(contexto, "role") == "Master"
     from web.commercial_page import _armazenamento
+    from web.product_visibility import painel_visibilidade_produtos
 
     opcoes = {}
     if master and contexto.can("integrations.manage"):
@@ -871,6 +873,7 @@ def _administracao(servico: Any, contexto: Any) -> None:
     if master:
         opcoes["Usuários e permissões"] = _usuarios_e_permissoes
     if contexto.can("parameters.edit"):
+        opcoes["Produtos no app"] = painel_visibilidade_produtos
         opcoes["Regras de Reposição"] = _parametros
     if contexto.can("inventory.import"):
         opcoes["Importação CSV"] = _importacao

@@ -100,9 +100,16 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
         f"Pedidos datados de {inicio:%d/%m/%Y} a {fim:%d/%m/%Y} · "
         f"Atualizado em {hora:%d/%m/%Y às %H:%M} (Fortaleza · {origem_txt})."
     )
+    from web.product_visibility import obter_chaves_inativas
+
+    inativos = obter_chaves_inativas(auth)
+    produtos_visiveis = [
+        item for item in salvo["produtos"]
+        if str(item.get("id") or "").strip().casefold() not in inativos
+    ]
     separacao, andamento = st.columns(2)
-    separacao.metric("Unidades em separação", total_unidades(salvo["produtos"], "separacao"))
-    andamento.metric("Unidades em andamento", total_unidades(salvo["produtos"], "andamento"))
+    separacao.metric("Unidades em separação", total_unidades(produtos_visiveis, "separacao"))
+    andamento.metric("Unidades em andamento", total_unidades(produtos_visiveis, "andamento"))
     if foto:
         data_saldo = foto["created_at"].astimezone(ZoneInfo("America/Fortaleza")).date()
         if (hoje_local().date() - data_saldo).days > IDADE_MAXIMA_SALDO_DIAS:
@@ -112,7 +119,7 @@ def painel_pedidos_abertos(servico, contexto, fonte, loja, foto):
             )
     saldos = {r["Produto (ID)"]: r for r in foto["rows"]} if foto else {}
     linhas = []
-    for item in salvo["produtos"]:
+    for item in produtos_visiveis:
         produto = saldos.get(item["id"], {})
         linhas.append({"Produto": produto.get("Produto", "Nome indisponível"),
                        "Em separação (unidades)": float(item["separacao"]) if item["separacao"] is not None else None,

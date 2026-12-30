@@ -127,7 +127,9 @@ def real_catalog_controls(servico, contexto):
     if loja_id is None:
         return
     try:
-        foto = consultar_catalogo_real(servico.auth, loja_id)
+        from web.product_visibility import aplicar_filtro_inativos_foto
+
+        foto = aplicar_filtro_inativos_foto(servico.auth, consultar_catalogo_real(servico.auth, loja_id))
     except (AuthenticationError, AuthorizationError):
         raise
     except (AppError, GestaoClickError, ValueError, TypeError):
@@ -147,7 +149,9 @@ def real_catalog_controls(servico, contexto):
     a, b = st.columns(2)
     a.metric("Produtos consultados", len(foto["rows"]))
     b.metric("Total em estoque na consulta", f'{foto["total_stock"]:,.0f}'.replace(",", "."))
-    st.caption(f'Loja {foto["store_id"]} · Estoque consultado em {data:%d/%m/%Y %H:%M} (Fortaleza).')
+    ocultos = int(foto.get("inactive_hidden") or 0)
+    sufixo_ocultos = f" · {ocultos} inativo(s) oculto(s) no app" if ocultos else ""
+    st.caption(f'Loja {foto["store_id"]} · Estoque consultado em {data:%d/%m/%Y %H:%M} (Fortaleza){sufixo_ocultos}.')
     st.warning(
         "O saldo corresponde à data da consulta indicada acima. "
         "Não subtraia vendas observadas deste saldo nem use a lista para fazer pedidos automaticamente."

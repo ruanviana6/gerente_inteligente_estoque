@@ -164,6 +164,9 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
         if datetime.now(FUSO) - momento > timedelta(minutes=10):
             st.warning("Saldo com mais de dez minutos. Atualize para simular.")
             return
+        from web.product_visibility import filtrar_linhas_estoque_direto, obter_chaves_inativas
+
+        linhas = filtrar_linhas_estoque_direto(linhas, obter_chaves_inativas(auth))
         riscos = [r for r in linhas if r["Situação"] in ("Sem estoque", "Cobertura curta", "Conferir saldo")]
         st.write(f"Sem estoque: {sum(r['Situação'] == 'Sem estoque' for r in riscos)} · "
                  f"Cobertura de até 7 dias: {sum(r['Situação'] == 'Cobertura curta' for r in riscos)} · "
