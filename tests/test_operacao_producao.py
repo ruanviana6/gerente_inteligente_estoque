@@ -8,6 +8,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 from streamlit.testing.v1 import AppTest
 from test_sync_automatic import SECRET, raw_line, setup_job
 from test_web_interface import abrir
@@ -377,3 +378,103 @@ comercial(st.session_state["s"], st.session_state["c"])
     assert any("vendas concretizadas e em separação sincronizadas no Supabase" in c.value for c in app.caption)
     # Garante que HTTPResponse aceita sqlstate preservado
     assert HTTPResponse(500, b"", "54000").sqlstate == "54000"
+
+
+def test_gestaoclick_extrai_customer_name_sanitizado_e_reconcile_aceita():
+    """Extrai nome_cliente como customer_name para a Expedição sem vazar chave bruta nem HTML."""
+    from test_gestaoclick_native_vendas import (
+        STORE_ID,
+        TransporteNativoFicticio,
+        build_reader,
+        native_secrets,
+        sample_native_doc,
+    )
+
+    from sincronizacao.service import reconcile
+
+    doc = sample_native_doc(nome_cliente="A JACIARA DE S CARVALHO LTDA", situacao_id="6548068")
+    reader = build_reader(native_secrets(), TransporteNativoFicticio([doc]))
+    linhas = reader.read("2026-12-14", "2026-12-20")
+    assert len(linhas) == 2
+    assert linhas[0]["customer_name"] == "A JACIARA DE S CARVALHO LTDA"
+    assert "nome_cliente" not in linhas[0]
+
+    source_id = linhas[0]["source_id"]
+    normalizadas, qtd = reconcile(linhas, source_id, STORE_ID, "2026-12-14", "2026-12-20")
+    assert qtd == Decimal("3.5")
+    assert normalizadas[0]["customer_name"] == "A JACIARA DE S CARVALHO LTDA"
+
+    linhas[0]["customer_name"] = "<script>x</script>"
+    with pytest.raises(ValueError, match="Nome do cliente inválido"):
+        reconcile(linhas, source_id, STORE_ID, "2026-12-14", "2026-12-20")
+
+
+def test_expedicao_agrupa_e_despacha_multiplos_pedidos_do_mesmo_cliente():
+    """Na visão Por cliente, vários romaneios do mesmo cliente são agrupados e despachados juntos."""
+    from web.expedicao import _agrupar_por_cliente
+
+    ctx = AccessContext(
+        SimpleNamespace(user_id="op1", organization_id="org1", role="Operador", active=True),
+        frozenset({"shipping.manage"}),
+    )
+    fila_inicial = [
+        {
+            "source_id": "src", "loja": "416023", "pedido": "4140001", "pedido_codigo": "21174",
+            "cliente": "A JACIARA DE S CARVALHO LTDA", "data_pedido": "2026-12-29",
+            "prazo_data": "2026-12-30", "separado_em": "2026-12-29T18:00:00Z",
+            "atrasado": False, "itens_qtd": 3, "skus_qtd": 2,
+        },
+        {
+            "source_id": "src", "loja": "416023", "pedido": "4140002", "pedido_codigo": "21178",
+            "cliente": "A JACIARA DE S CARVALHO LTDA", "data_pedido": "2026-12-29",
+            "prazo_data": "2026-12-30", "separado_em": "2026-12-29T18:05:00Z",
+            "atrasado": False, "itens_qtd": 5, "skus_qtd": 3,
+        },
+    ]
+    grupos = _agrupar_por_cliente(fila_inicial)
+    assert len(grupos) == 1
+    assert len(grupos[0][1]) == 2
+
+    despachados: list[dict] = []
+
+    class AuthLote:
+        def require(self, perm):
+            return ctx
+
+        def rpc(self, nome, args, perm):
+            if nome == "expedicao_fila":
+                if args.get("p_atrasados"):
+                    return []
+                return [p for p in fila_inicial if p["pedido"] not in {d["p_pedido"] for d in despachados}]
+            if nome == "expedicao_listar":
+                return []
+            if nome == "expedicao_origem":
+                return "com_linhas"
+            if nome == "expedicao_registrar" and args.get("p_acao") == "despachar":
+                despachados.append(args)
+                return True
+            return []
+
+    app = AppTest.from_string("""
+import streamlit as st
+from types import SimpleNamespace
+from web.expedicao import expedicao
+expedicao(SimpleNamespace(auth=st.session_state["a"]), st.session_state["c"])
+""")
+    app.session_state["a"] = AuthLote()
+    app.session_state["c"] = ctx
+    app.run()
+    assert not app.exception
+    assert any("A JACIARA DE S CARVALHO LTDA" in m.value for m in app.markdown)
+    assert any("2 pedidos" in m.value for m in app.markdown)
+
+    toggle = next(b for b in app.button if b.key and b.key.endswith("_toggle"))
+    toggle.click().run()
+    assert not app.exception
+    app.selectbox[0].set_value("Entrega").run()
+    btn_lote = next(b for b in app.button if b.key and b.key.endswith("_despachar_lote"))
+    btn_lote.click().run()
+    assert not app.exception
+    assert [d["p_pedido"] for d in despachados] == ["4140001", "4140002"]
+    assert all(d["p_envio"] == "Entrega" for d in despachados)
+

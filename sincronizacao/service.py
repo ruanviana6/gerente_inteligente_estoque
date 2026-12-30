@@ -67,7 +67,7 @@ def reconcile(rows: Iterable[Mapping], source_id: str, store_id: str, start: str
     normalized: list[dict] = []
     seen: set[tuple[str, str]] = set()
     net = Decimal(0)
-    allowed = {'source_id', 'store_id', 'document_id', 'document_code', 'line_id', 'product_id', 'sku',
+    allowed = {'source_id', 'store_id', 'document_id', 'document_code', 'customer_name', 'line_id', 'product_id', 'sku',
                'product_name', 'category', 'supplier', 'sale_date', 'status', 'quantity',
                'returned_quantity', 'source_updated_at'}
     statuses = {'potential', 'separating', 'completed', 'cancelled', 'returned', 'unknown'}
@@ -85,6 +85,11 @@ def reconcile(rows: Iterable[Mapping], source_id: str, store_id: str, start: str
             if (not isinstance(code_val, str) or not 1 <= len(code_val.strip()) <= 60
                     or any(ord(c) < 32 or ord(c) == 127 or c in '<>' for c in code_val)):
                 raise ValueError('Código comercial do pedido inválido.')
+        if 'customer_name' in row and row['customer_name'] is not None:
+            cust_val = row['customer_name']
+            if (not isinstance(cust_val, str) or not 1 <= len(cust_val.strip()) <= 200
+                    or any(ord(c) < 32 or ord(c) == 127 or c in '<>' for c in cust_val)):
+                raise ValueError('Nome do cliente inválido.')
         day = _day(row.get('sale_date'))
         if not start <= day <= end or row.get('status') not in statuses:
             raise ValueError('Data fora do período ou status não reconhecido.')

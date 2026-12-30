@@ -795,6 +795,15 @@ def normalizar_vendas_nativas(
             if "<" in code_text or ">" in code_text:
                 raise ContratoInvalido("Código comercial do pedido inválido na origem.")
             document_code = code_text
+        raw_customer = document.get("nome_cliente")
+        customer_name: str | None = None
+        if isinstance(raw_customer, str) and raw_customer.strip() != "":
+            try:
+                customer_text = _texto(raw_customer, 200).strip()
+            except ContratoInvalido:
+                customer_text = ""
+            if customer_text and "<" not in customer_text and ">" not in customer_text:
+                customer_name = customer_text
         raw_status = document.get("situacao_id")
         if raw_status is None or str(raw_status).strip() == "":
             raise ContratoInvalido("Status da origem ausente.")
@@ -856,5 +865,7 @@ def normalizar_vendas_nativas(
             }
             if document_code is not None:
                 line["document_code"] = document_code
+            if customer_name is not None:
+                line["customer_name"] = customer_name
             result.append(line)
     return result
