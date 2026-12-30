@@ -1,4 +1,5 @@
 """Fila interna da loja com layout Stitch, autoria e horário atribuídos pelo banco."""
+import hashlib
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -185,7 +186,7 @@ def expedicao(servico, contexto):
     with b_col:
         busca = st.text_input(
             "Buscar",
-            placeholder="Buscar pedido ou loja…",
+            placeholder="Buscar pedido ou cliente…",
             label_visibility="collapsed",
             key="exp_busca_texto",
         ).strip().lower()
@@ -222,6 +223,7 @@ def expedicao(servico, contexto):
             linha for linha in linhas
             if busca in str(linha.get("pedido_codigo") or "").lower()
             or busca in str(linha.get("pedido", "")).lower()
+            or busca in str(linha.get("cliente") or "").lower()
             or busca in str(linha.get("loja", "")).lower()
             or busca in str(linha.get("envio", "")).lower()
         ]
@@ -251,8 +253,8 @@ def expedicao(servico, contexto):
             if dt:
                 dt = datetime.fromisoformat(dt).astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
             formatadas.append({
-                "Loja": linha.get("loja"),
                 "Pedido": linha.get("pedido_codigo") or linha.get("pedido"),
+                "Cliente": linha.get("cliente") or f"Loja {linha.get('loja')}",
                 "Despachado em (Fortaleza)": dt,
                 "Quem despachou": linha.get("responsavel"),
                 "Forma de envio": linha.get("envio"),
@@ -262,7 +264,29 @@ def expedicao(servico, contexto):
         tabela_legivel(formatadas, hide_index=True, width="stretch")
         return
 
-    st.caption("Atraso contado a partir do 2º dia útil após a data do pedido (seg–sex, Fortaleza).")
+    modo_visao = st.session_state.get("_exp_modo_visao", "cliente")
+    if modo_visao not in ("cliente", "pedido"):
+        modo_visao = "cliente"
+    cap_col, modo_col = st.columns([3.2, 1.4], gap="small", vertical_alignment="center")
+    with cap_col:
+        st.caption("Atraso contado a partir do 2º dia útil após a data do pedido (seg–sex, Fortaleza).")
+    with modo_col:
+        with st.container(horizontal=True, horizontal_alignment="right", gap="small"):
+            if st.button(
+                "Por cliente",
+                key="exp_modo_cliente",
+                type="primary" if modo_visao == "cliente" else "secondary",
+            ):
+                st.session_state["_exp_modo_visao"] = "cliente"
+                st.rerun()
+            if st.button(
+                "Por pedido",
+                key="exp_modo_pedido",
+                type="primary" if modo_visao == "pedido" else "secondary",
+            ):
+                st.session_state["_exp_modo_visao"] = "pedido"
+                st.rerun()
+
     # Cabeçalho tabular limpo
     h1, h2, h3, h4, h5, h6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small")
     h1.caption("PEDIDO")
@@ -272,105 +296,283 @@ def expedicao(servico, contexto):
     h5.caption("PRAZO / SAÍDA")
     h6.caption("AÇÃO")
 
+    if modo_visao == "cliente":
+        grupos = _agrupar_por_cliente(linhas)
+        for grupo_chave, pedidos_grupo in grupos:
+            if len(pedidos_grupo) == 1:
+                _render_pedido_individual(servico, contexto, pedidos_grupo[0])
+            else:
+                _render_grupo_cliente(servico, contexto, grupo_chave, pedidos_grupo)
+    else:
+        for linha in linhas:
+            _render_pedido_individual(servico, contexto, linha)
+
+
+def _agrupar_por_cliente(linhas: list[dict]) -> list[tuple[str, list[dict]]]:
+    """Agrupa pedidos pelo nome do cliente preservando a ordem de prioridade.
+
+    Pedidos sem cliente identificado permanecem em grupos individuais para nunca
+    misturar destinatários distintos.
+    """
+    grupos: dict[str, list[dict]] = {}
+    ordem: list[str] = []
     for linha in linhas:
-        fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
-        pedido_exibicao = str(linha.get("pedido_codigo") or pedido)
-        chave = f"exp_{fonte}_{loja}_{pedido}"
-        chave_aberto = f"{chave}_painel_aberto"
-        separado = bool(linha["separado_em"])
-        atrasado = bool(linha["atrasado"])
-        aberto = bool(st.session_state.get(chave_aberto, False))
-        args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
+        cliente = str(linha.get("cliente") or "").strip()
+        if cliente:
+            chave = f"cli_{cliente.casefold()}"
+        else:
+            chave = f"ped_{linha['source_id']}_{linha['loja']}_{linha['pedido']}"
+        if chave not in grupos:
+            grupos[chave] = []
+            ordem.append(chave)
+        grupos[chave].append(linha)
+    return [(chave, grupos[chave]) for chave in ordem]
 
-        cliente_lbl = linha.get("cliente") or f"Loja {loja}"
-        destino_lbl = linha.get("destino") or f"Pedido {linha['data_pedido']}"
-        itens_qtd = linha.get("itens_qtd")
-        skus_qtd = linha.get("skus_qtd")
-        prazo_lbl = str(linha.get("prazo_data") or linha["data_pedido"])
-        with surface(f"{chave}_row"):
-            c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small", vertical_alignment="center")
-            with c1:
-                st.markdown(f"**#{pedido_exibicao}**")
-                if pedido_exibicao != str(pedido):
-                    st.caption(f"ID {pedido}")
-            with c2:
-                st.markdown(f"**{cliente_lbl}**")
-                st.caption(destino_lbl)
-            with c3:
-                if itens_qtd is not None and float(itens_qtd) > 0:
-                    st.write(f"{int(round(float(itens_qtd)))} un.")
-                    if skus_qtd:
-                        st.caption(f"{int(skus_qtd)} SKUs")
-                else:
-                    st.caption("Conferir")
-            with c4:
-                status_badge(
-                    "Separação pronta" if separado else "A separar",
-                    tone="success" if separado else "warning",
-                )
-            with c5:
-                st.write(prazo_lbl)
-                if atrasado:
-                    status_badge("Atrasado", tone="danger")
-            with c6:
-                envio = st.selectbox(
-                    "Envio",
-                    ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
-                    index=None,
-                    placeholder="Envio…",
-                    label_visibility="collapsed",
-                    key=f"{chave}_envio",
-                )
-                if st.button(
-                    "Fechar" if aberto else "Conferir / Despachar",
-                    key=f"{chave}_toggle_itens",
-                    type="primary" if separado else "secondary",
-                    width="stretch",
-                ):
-                    st.session_state[chave_aberto] = not aberto
-                    st.rerun()
 
-            if aberto:
-                st.divider()
-                obs = None
-                if atrasado:
-                    obs = st.text_area(
-                        "Justificativa do atraso",
-                        value=linha.get("observacao") or "",
-                        max_chars=500,
-                        key=f"{chave}_obs",
-                    )
-                    if st.button("Salvar justificativa", key=f"{chave}_salvar_obs", disabled=not obs.strip()):
-                        servico.auth.rpc("expedicao_justificar", args | {"p_observacao": obs}, "shipping.manage")
-                        st.success("Justificativa salva.")
-                revisao = _itens(servico, contexto, args, chave, separado)
-                if not revisao:
-                    continue
-                detalhe = None
-                if envio in ("Retirada", "Excursão"):
-                    detalhe = st.text_input(
-                        "Quem retirou?" if envio == "Retirada" else "Qual excursão?",
-                        max_chars=120,
-                        key=chave + envio,
-                    )
-                if obs is None:
-                    obs = st.text_area("Observação (opcional)", max_chars=500, key=f"{chave}_obs")
-                if st.button(
-                    "Saiu / Despachar",
-                    key=f"{chave}_confirmar_{revisao}",
-                    type="primary",
-                    disabled=not envio
-                    or (detalhe is not None and not detalhe.strip())
-                    or (atrasado and not obs.strip()),
-                ):
-                    servico.auth.rpc(
-                        "expedicao_registrar",
-                        args | {
-                            "p_acao": "despachar",
-                            "p_envio": envio,
-                            "p_detalhe": detalhe,
-                            "p_observacao": obs,
-                        },
-                        "shipping.manage",
-                    )
-                    st.rerun()
+def _render_pedido_individual(servico, contexto, linha: dict) -> None:
+    """Renderiza a linha/card individual de um pedido na fila de expedição."""
+    fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
+    pedido_exibicao = str(linha.get("pedido_codigo") or pedido)
+    chave = f"exp_{fonte}_{loja}_{pedido}"
+    chave_aberto = f"{chave}_painel_aberto"
+    separado = bool(linha["separado_em"])
+    atrasado = bool(linha["atrasado"])
+    aberto = bool(st.session_state.get(chave_aberto, False))
+    args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
+
+    cliente_lbl = str(linha.get("cliente") or "").strip() or f"Cliente não informado · Loja {loja}"
+    destino_lbl = linha.get("destino") or f"Pedido {linha['data_pedido']}"
+    itens_qtd = linha.get("itens_qtd")
+    skus_qtd = linha.get("skus_qtd")
+    prazo_lbl = str(linha.get("prazo_data") or linha["data_pedido"])
+    with surface(f"{chave}_row"):
+        c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small", vertical_alignment="center")
+        with c1:
+            st.markdown(f"**#{pedido_exibicao}**")
+            if pedido_exibicao != str(pedido):
+                st.caption(f"ID {pedido}")
+        with c2:
+            st.markdown(f"**{cliente_lbl}**")
+            st.caption(destino_lbl)
+        with c3:
+            if itens_qtd is not None and float(itens_qtd) > 0:
+                st.write(f"{int(round(float(itens_qtd)))} un.")
+                if skus_qtd:
+                    st.caption(f"{int(skus_qtd)} SKUs")
+            else:
+                st.caption("Conferir")
+        with c4:
+            status_badge(
+                "Separação pronta" if separado else "A separar",
+                tone="success" if separado else "warning",
+            )
+        with c5:
+            st.write(prazo_lbl)
+            if atrasado:
+                status_badge("Atrasado", tone="danger")
+        with c6:
+            envio = st.selectbox(
+                "Envio",
+                ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
+                index=None,
+                placeholder="Envio…",
+                label_visibility="collapsed",
+                key=f"{chave}_envio",
+            )
+            if st.button(
+                "Fechar" if aberto else "Conferir / Despachar",
+                key=f"{chave}_toggle_itens",
+                type="primary" if separado else "secondary",
+                width="stretch",
+            ):
+                st.session_state[chave_aberto] = not aberto
+                st.rerun()
+
+        if aberto:
+            st.divider()
+            obs = None
+            if atrasado:
+                obs = st.text_area(
+                    "Justificativa do atraso",
+                    value=linha.get("observacao") or "",
+                    max_chars=500,
+                    key=f"{chave}_obs",
+                )
+                if st.button("Salvar justificativa", key=f"{chave}_salvar_obs", disabled=not obs.strip()):
+                    servico.auth.rpc("expedicao_justificar", args | {"p_observacao": obs}, "shipping.manage")
+                    st.success("Justificativa salva.")
+            revisao = _itens(servico, contexto, args, chave, separado)
+            if not revisao:
+                return
+            detalhe = None
+            if envio in ("Retirada", "Excursão"):
+                detalhe = st.text_input(
+                    "Quem retirou?" if envio == "Retirada" else "Qual excursão?",
+                    max_chars=120,
+                    key=chave + envio,
+                )
+            if obs is None:
+                obs = st.text_area("Observação (opcional)", max_chars=500, key=f"{chave}_obs")
+            if st.button(
+                "Saiu / Despachar",
+                key=f"{chave}_confirmar_{revisao}",
+                type="primary",
+                disabled=not envio
+                or (detalhe is not None and not detalhe.strip())
+                or (atrasado and not obs.strip()),
+            ):
+                servico.auth.rpc(
+                    "expedicao_registrar",
+                    args | {
+                        "p_acao": "despachar",
+                        "p_envio": envio,
+                        "p_detalhe": detalhe,
+                        "p_observacao": obs,
+                    },
+                    "shipping.manage",
+                )
+                st.rerun()
+
+
+def _render_grupo_cliente(servico, contexto, grupo_chave: str, pedidos_grupo: list[dict]) -> None:
+    """Agrupa múltiplos romaneios/pedidos do mesmo cliente para conferência e despacho em lote."""
+    chave_grupo = f"exp_grp_{hashlib.sha1(grupo_chave.encode('utf-8')).hexdigest()[:12]}"
+    chave_aberto = f"{chave_grupo}_aberto"
+    aberto = bool(st.session_state.get(chave_aberto, False))
+
+    cliente_lbl = str(pedidos_grupo[0].get("cliente") or "").strip()
+    codigos = [str(p.get("pedido_codigo") or p["pedido"]) for p in pedidos_grupo]
+    prontos = sum(1 for p in pedidos_grupo if p.get("separado_em"))
+    algum_atrasado = any(bool(p.get("atrasado")) for p in pedidos_grupo)
+    total_itens = sum(float(p.get("itens_qtd") or 0) for p in pedidos_grupo)
+    total_skus = sum(int(p.get("skus_qtd") or 0) for p in pedidos_grupo)
+    prazo_urgente = min(str(p.get("prazo_data") or p["data_pedido"]) for p in pedidos_grupo)
+    todos_prontos = prontos == len(pedidos_grupo)
+
+    with surface(f"{chave_grupo}_row"):
+        c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small", vertical_alignment="center")
+        with c1:
+            st.markdown(f"**{len(pedidos_grupo)} pedidos**")
+            resumo_codigos = ", ".join(f"#{c}" for c in codigos[:3])
+            if len(codigos) > 3:
+                resumo_codigos += f" +{len(codigos) - 3}"
+            st.caption(resumo_codigos)
+        with c2:
+            st.markdown(f"**{cliente_lbl}**")
+            st.caption("Múltiplos romaneios do mesmo cliente")
+        with c3:
+            if total_itens > 0:
+                st.write(f"{int(round(total_itens))} un.")
+                if total_skus:
+                    st.caption(f"{total_skus} SKUs")
+            else:
+                st.caption("Conferir")
+        with c4:
+            if todos_prontos:
+                status_badge("Separação pronta", tone="success")
+            elif prontos > 0:
+                status_badge(f"{prontos}/{len(pedidos_grupo)} prontos", tone="info")
+            else:
+                status_badge("A separar", tone="warning")
+        with c5:
+            st.write(prazo_urgente)
+            if algum_atrasado:
+                status_badge("Atrasado", tone="danger")
+        with c6:
+            envio = st.selectbox(
+                "Envio do cliente",
+                ["Correios", "Entrega", "Retirada", "Excursão", "Presencial"],
+                index=None,
+                placeholder="Envio…",
+                label_visibility="collapsed",
+                key=f"{chave_grupo}_envio",
+            )
+            if st.button(
+                "Fechar" if aberto else "Conferir / Despachar",
+                key=f"{chave_grupo}_toggle",
+                type="primary" if todos_prontos else "secondary",
+                width="stretch",
+            ):
+                st.session_state[chave_aberto] = not aberto
+                st.rerun()
+
+        if not aberto:
+            return
+
+        st.divider()
+        st.caption("Selecione os pedidos/romaneios que sairão juntos nesta remessa:")
+        selecionados: list[dict] = []
+        for linha in pedidos_grupo:
+            fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
+            codigo_lbl = str(linha.get("pedido_codigo") or pedido)
+            separado = bool(linha.get("separado_em"))
+            qtd = int(round(float(linha.get("itens_qtd") or 0)))
+            status_txt = "Separação pronta" if separado else "A separar"
+            marcado = st.checkbox(
+                f"Pedido #{codigo_lbl} · {qtd} un. · {status_txt} · Pedido {linha['data_pedido']}",
+                value=True,
+                key=f"{chave_grupo}_sel_{fonte}_{loja}_{pedido}",
+            )
+            if marcado:
+                selecionados.append(linha)
+
+        if not selecionados:
+            st.info("Marque ao menos um pedido para conferir ou despachar.")
+            return
+
+        pendentes_separacao = [p for p in selecionados if not p.get("separado_em")]
+        for linha in pendentes_separacao:
+            fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
+            codigo_lbl = str(linha.get("pedido_codigo") or pedido)
+            chave_ped = f"exp_{fonte}_{loja}_{pedido}"
+            args = {"p_fonte": fonte, "p_loja": loja, "p_pedido": pedido}
+            st.markdown(f"**Conferência do pedido #{codigo_lbl}**")
+            _itens(servico, contexto, args, chave_ped, False)
+
+        if pendentes_separacao:
+            st.caption("Conclua e marque como separado cada pedido selecionado acima para liberar o despacho em lote.")
+            return
+
+        detalhe = None
+        if envio in ("Retirada", "Excursão"):
+            detalhe = st.text_input(
+                "Quem retirou?" if envio == "Retirada" else "Qual excursão?",
+                max_chars=120,
+                key=f"{chave_grupo}_detalhe_{envio}",
+            )
+        precisa_justificativa = any(bool(p.get("atrasado")) for p in selecionados)
+        obs_lote = st.text_area(
+            "Justificativa do atraso (obrigatória para pedidos em atraso)"
+            if precisa_justificativa
+            else "Observação do despacho (opcional)",
+            max_chars=500,
+            key=f"{chave_grupo}_obs",
+        )
+        desabilitado = (
+            not envio
+            or (detalhe is not None and not detalhe.strip())
+            or (precisa_justificativa and not obs_lote.strip())
+        )
+        rotulo_btn = (
+            f"Despachar {len(selecionados)} pedidos do cliente"
+            if len(selecionados) > 1
+            else "Saiu / Despachar"
+        )
+        if st.button(rotulo_btn, key=f"{chave_grupo}_despachar_lote", type="primary", disabled=desabilitado):
+            for linha in selecionados:
+                args = {
+                    "p_fonte": linha["source_id"],
+                    "p_loja": linha["loja"],
+                    "p_pedido": linha["pedido"],
+                }
+                servico.auth.rpc(
+                    "expedicao_registrar",
+                    args | {
+                        "p_acao": "despachar",
+                        "p_envio": envio,
+                        "p_detalhe": detalhe,
+                        "p_observacao": obs_lote,
+                    },
+                    "shipping.manage",
+                )
+            st.rerun()

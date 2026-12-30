@@ -131,7 +131,7 @@ def test_contexto_alterado_durante_rpc_nao_entrega(which):
 
 
 @pytest.mark.parametrize('override', [
-    {'source_id': 'outra'}, {'store_id': 'outra'}, {'customer_name': 'PII proibida'},
+    {'source_id': 'outra'}, {'store_id': 'outra'}, {'cpf': '00000000000'},
     {'revenue': 10}, {'quantity': True}, {'quantity': float('inf')},
     {'quantity': -1}, {'returned_quantity': 6}, {'returned_quantity': None},
     {'sale_date': '2020-02-01'}, {'sale_date': '10/01/2020'}, {'status': 'fechada'},
