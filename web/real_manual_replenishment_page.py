@@ -127,8 +127,10 @@ def reposicao_real_manual_controls(servico, contexto, loja_id: str | None) -> No
         if not st.toggle("Abrir simulador real por produto", key=f"repor_real_abrir_{loja_id}"):
             return
         try:
+            from web.product_visibility import aplicar_filtro_inativos_foto
+
             with st.spinner("Consultando a fotografia da loja no Supabase…"):
-                foto = consultar_catalogo_real(servico.auth, loja_id)
+                foto = aplicar_filtro_inativos_foto(servico.auth, consultar_catalogo_real(servico.auth, loja_id))
         except (AuthenticationError, AuthorizationError):
             raise
         except (AppError, GestaoClickError, TypeError, ValueError):

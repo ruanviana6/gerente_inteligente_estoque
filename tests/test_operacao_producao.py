@@ -478,3 +478,97 @@ expedicao(SimpleNamespace(auth=st.session_state["a"]), st.session_state["c"])
     assert [d["p_pedido"] for d in despachados] == ["4140001", "4140002"]
     assert all(d["p_envio"] == "Entrega" for d in despachados)
 
+
+def test_produtos_inativos_filtra_catalogo_vendas_e_dataframe():
+    """Inativar um produto oculta-o do catálogo, das vendas ABC e de DataFrames, recalculando o estoque."""
+    from web.product_visibility import (
+        chaves_inativas,
+        filtrar_dataframe_ativos,
+        filtrar_fotografia_ativos,
+        filtrar_linhas_vendas_ativas,
+    )
+
+    inativos = chaves_inativas([{"product_id": "9001", "codigo_interno": "FLT-001", "product_name": "Antigo"}])
+    foto = {
+        "store_id": "416023",
+        "created_at": datetime(2026, 12, 30, 4, 0, tzinfo=timezone.utc),
+        "total_stock": Decimal("150"),
+        "rows": [
+            {"Produto (ID)": "9001", "Código interno": "FLT-001", "Produto": "Antigo", "Saldo na fotografia (não atual)": 50.0},
+            {"Produto (ID)": "9002", "Código interno": "FLT-002", "Produto": "Ativo", "Saldo na fotografia (não atual)": 100.0},
+        ],
+    }
+    filtrada = filtrar_fotografia_ativos(foto, inativos)
+    assert len(filtrada["rows"]) == 1
+    assert filtrada["rows"][0]["Produto (ID)"] == "9002"
+    assert filtrada["total_stock"] == Decimal("100.0")
+    assert filtrada["inactive_hidden"] == 1
+
+    vendas = [
+        {"product_id": "9001", "sku": "FLT-001", "quantity": 10},
+        {"product_id": "9002", "sku": "FLT-002", "quantity": 5},
+    ]
+    assert len(filtrar_linhas_vendas_ativas(vendas, inativos)) == 1
+
+    df = pd.DataFrame([{"codigo": "FLT-001", "qtd": 50}, {"codigo": "FLT-002", "qtd": 100}])
+    df_ativo = filtrar_dataframe_ativos(df, inativos)
+    assert list(df_ativo["codigo"]) == ["FLT-002"]
+
+
+def test_painel_visibilidade_produtos_renderiza_e_reativa_todos(monkeypatch):
+    """Subaba Administração -> Produtos no app lista ativos/inativos e persiste via RPC."""
+    import web.real_catalog_stock_page as cat_mod
+
+    ctx = AccessContext(
+        SimpleNamespace(user_id="m1", organization_id="org1", role="Master", active=True),
+        frozenset({"inventory.view", "parameters.edit", "integrations.manage"}),
+    )
+    estado = {"inativos": [{"product_id": "9001", "codigo_interno": "FLT-001", "product_name": "Perfume Antigo"}]}
+    chamadas: list[tuple[str, dict]] = []
+
+    class AuthVis:
+        generation = 1
+
+        def rpc(self, nome, payload, perm):
+            chamadas.append((nome, payload))
+            if nome == "inactive_products_list":
+                return list(estado["inativos"])
+            if nome == "inactive_products_set":
+                for item in payload.get("p_items") or []:
+                    if not item.get("inactive"):
+                        estado["inativos"] = [x for x in estado["inativos"] if x["product_id"] != item["product_id"]]
+                return {"inactivated": 0, "reactivated": 1, "total_inactive": len(estado["inativos"])}
+            return []
+
+    monkeypatch.setattr(
+        cat_mod,
+        "consultar_catalogo_real",
+        lambda auth, loja=None: {
+            "store_id": "416023",
+            "created_at": datetime(2026, 12, 30, 4, 0, tzinfo=timezone.utc),
+            "total_stock": Decimal("150"),
+            "rows": [
+                {"Produto": "Perfume Antigo", "Categoria": "Perfumes", "Código interno": "FLT-001",
+                 "Produto (ID)": "9001", "Saldo na fotografia (não atual)": 50.0},
+                {"Produto": "Perfume Novo", "Categoria": "Perfumes", "Código interno": "FLT-002",
+                 "Produto (ID)": "9002", "Saldo na fotografia (não atual)": 100.0},
+            ],
+        },
+    )
+
+    app = AppTest.from_string("""
+import streamlit as st
+from types import SimpleNamespace
+from web.product_visibility import painel_visibilidade_produtos
+painel_visibilidade_produtos(SimpleNamespace(auth=st.session_state["a"]), st.session_state["c"])
+""")
+    app.session_state["a"] = AuthVis()
+    app.session_state["c"] = ctx
+    app.run()
+    assert not app.exception
+    assert any(b.key == "admin_vis_reativar_todos" for b in app.button)
+    app.button(key="admin_vis_reativar_todos").click().run()
+    assert not app.exception
+    assert any(nome == "inactive_products_set" for nome, _ in chamadas)
+    assert estado["inativos"] == []
+

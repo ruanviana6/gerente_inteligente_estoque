@@ -227,9 +227,11 @@ def visao_geral(servico, contexto):
     fontes = _coletar_fontes_reais(servico, contexto)
     fotos_cache = {}
     foto_resumo = None
+    from web.product_visibility import aplicar_filtro_inativos_foto
+
     for fonte, loja_id in fontes:
         try:
-            foto = consultar_catalogo_real(servico.auth, loja_id)
+            foto = aplicar_filtro_inativos_foto(servico.auth, consultar_catalogo_real(servico.auth, loja_id))
             fotos_cache[(fonte, loja_id)] = foto
             if foto and foto_resumo is None:
                 foto_resumo = {

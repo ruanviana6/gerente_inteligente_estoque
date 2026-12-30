@@ -165,7 +165,9 @@ def _carregar_vendas_abc_supabase(servico, contexto) -> tuple[list[dict], int, s
     except AppError:
         return [], 0, ""
     _mesmo_acesso(contexto, servico.context())
-    linhas = payload.get("rows") or []
+    from web.product_visibility import filtrar_linhas_vendas_ativas, obter_chaves_inativas
+
+    linhas = filtrar_linhas_vendas_ativas(payload.get("rows") or [], obter_chaves_inativas(servico.auth))
     datas = sorted({str(r.get("sale_date")) for r in linhas if r.get("sale_date")})
     if datas:
         try:
