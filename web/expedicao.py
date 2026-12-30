@@ -220,7 +220,8 @@ def expedicao(servico, contexto):
     if busca and linhas:
         linhas = [
             linha for linha in linhas
-            if busca in str(linha.get("pedido", "")).lower()
+            if busca in str(linha.get("pedido_codigo") or "").lower()
+            or busca in str(linha.get("pedido", "")).lower()
             or busca in str(linha.get("loja", "")).lower()
             or busca in str(linha.get("envio", "")).lower()
         ]
@@ -251,7 +252,7 @@ def expedicao(servico, contexto):
                 dt = datetime.fromisoformat(dt).astimezone(ZoneInfo("America/Fortaleza")).strftime("%d/%m/%Y %H:%M")
             formatadas.append({
                 "Loja": linha.get("loja"),
-                "Pedido": linha.get("pedido"),
+                "Pedido": linha.get("pedido_codigo") or linha.get("pedido"),
                 "Despachado em (Fortaleza)": dt,
                 "Quem despachou": linha.get("responsavel"),
                 "Forma de envio": linha.get("envio"),
@@ -273,6 +274,7 @@ def expedicao(servico, contexto):
 
     for linha in linhas:
         fonte, loja, pedido = linha["source_id"], linha["loja"], linha["pedido"]
+        pedido_exibicao = str(linha.get("pedido_codigo") or pedido)
         chave = f"exp_{fonte}_{loja}_{pedido}"
         chave_aberto = f"{chave}_painel_aberto"
         separado = bool(linha["separado_em"])
@@ -288,7 +290,9 @@ def expedicao(servico, contexto):
         with surface(f"{chave}_row"):
             c1, c2, c3, c4, c5, c6 = st.columns([0.9, 1.5, 0.9, 1.0, 1.0, 1.6], gap="small", vertical_alignment="center")
             with c1:
-                st.markdown(f"**#{pedido}**")
+                st.markdown(f"**#{pedido_exibicao}**")
+                if pedido_exibicao != str(pedido):
+                    st.caption(f"ID {pedido}")
             with c2:
                 st.markdown(f"**{cliente_lbl}**")
                 st.caption(destino_lbl)

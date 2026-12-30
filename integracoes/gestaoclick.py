@@ -788,6 +788,13 @@ def normalizar_vendas_nativas(
         if doc_store is not None and str(doc_store).strip() and _id(doc_store) != store_id:
             raise ContratoInvalido("Registro de loja diferente da fonte autorizada.")
         document_id = _id(document.get("id"))
+        raw_code = document.get("codigo")
+        document_code: str | None = None
+        if raw_code is not None and str(raw_code).strip() != "":
+            code_text = _texto(str(raw_code), 60).strip()
+            if "<" in code_text or ">" in code_text:
+                raise ContratoInvalido("Código comercial do pedido inválido na origem.")
+            document_code = code_text
         raw_status = document.get("situacao_id")
         if raw_status is None or str(raw_status).strip() == "":
             raise ContratoInvalido("Status da origem ausente.")
@@ -847,5 +854,7 @@ def normalizar_vendas_nativas(
                 "category": "",
                 "supplier": "",
             }
+            if document_code is not None:
+                line["document_code"] = document_code
             result.append(line)
     return result

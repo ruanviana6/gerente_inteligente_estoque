@@ -37,12 +37,13 @@ def render_browser_cookie() -> None:
         split_ticket(ticket)
     age = COOKIE_DAYS * 86400 if ticket else 0
     # SameSite=Lax evita bloqueio em recarregamentos/redirects no Streamlit Cloud.
+    # Prioriza window.parent (origem real do app) antes de window.top (pode ser wrapper cross-origin).
     cookie = f"{COOKIE_NAME}={ticket}; Path=/; Max-Age={age}; Secure; SameSite=Lax"
     script = (
         "<script>\n"
         f"const operation = {json.dumps(operation)};\n"
         f"const value = {json.dumps(cookie)};\n"
-        "for (const target of [window.top, window.parent, window]) {\n"
+        "for (const target of [window.parent, window.top, window]) {\n"
         "  try { if (target && target.document) { target.document.cookie = value; } } catch (_) {}\n"
         "}\n"
         "</script>"

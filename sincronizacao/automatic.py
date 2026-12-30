@@ -20,10 +20,42 @@ from integracoes.gestaoclick import ContratoInvalido, GestaoClickError, Transpor
 from integracoes.runtime import GestaoClickReader, build_reader
 from sincronizacao.periodos import validar_periodo
 from sincronizacao.service import reconcile
+from web.errors import AppError, ServiceUnavailable
 from web.settings import Settings
 
 MAX_BATCH_DAYS = 30
 MAX_JOB_SECONDS = 180
+STAGE_PAGE_SIZE = 50
+TRANSIENT_HTTP_STATUSES = frozenset({502, 503, 504})
+TRANSIENT_REASON_CODES = frozenset({"timeout", "network_error"})
+TRANSIENT_RETRY_DELAYS = (1.0, 2.0)
+_ALLOWED_REASON_CODES = frozenset({"timeout", "network_error", "response_too_large", "invalid_json"})
+
+
+def _is_transient_rpc_error(exc: Exception) -> bool:
+    """Identifica apenas falhas transitórias de rede/gateway (502/503/504/timeout)."""
+    if not isinstance(exc, ServiceUnavailable):
+        return False
+    http_status = getattr(exc, "http_status", None)
+    reason_code = getattr(exc, "reason_code", None)
+    if type(http_status) is int:
+        return http_status in TRANSIENT_HTTP_STATUSES
+    return reason_code in TRANSIENT_REASON_CODES
+
+
+def _safe_app_reason(exc: AppError) -> str:
+    """Formata apenas códigos técnicos validados (HTTP, SQLSTATE ou timeout/rede)."""
+    parts: list[str] = []
+    http_status = getattr(exc, "http_status", None)
+    sqlstate = getattr(exc, "sqlstate", None)
+    reason_code = getattr(exc, "reason_code", None)
+    if type(http_status) is int and 100 <= http_status <= 599:
+        parts.append(f"http={http_status}")
+    if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+        parts.append(f"sqlstate={sqlstate}")
+    if isinstance(reason_code, str) and reason_code in _ALLOWED_REASON_CODES:
+        parts.append(reason_code)
+    return " ".join(parts) if parts else type(exc).__name__.lower()
 
 
 class SyncJobError(RuntimeError):
@@ -65,7 +97,7 @@ def validar_configuracao(values: Mapping[str, Any], transport: TransporteConsult
     if not isinstance(secret, str) or not re.fullmatch(r"[a-f0-9]{64}", secret):
         raise ValueError("O segredo dedicado da sincronização é inválido.")
     settings = Settings(supabase_url=values.get("SUPABASE_URL", ""),
-                        publishable_key=values.get("SUPABASE_PUBLISHABLE_KEY") or values.get("SUPABASE_ANON_KEY", ""), timeout_seconds=10)
+                        publishable_key=values.get("SUPABASE_PUBLISHABLE_KEY") or values.get("SUPABASE_ANON_KEY", ""), timeout_seconds=60)
     organization_id = _uuid(values.get("GESTAOCLICK_ORGANIZATION_ID"))
     reader = build_reader(values, transport)
     _uuid(reader.config.source_id)
@@ -148,7 +180,13 @@ class _TransporteComPrazo:
         return self.delegate.get(url, headers, min(timeout, remaining))
 
 
-def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callable[[], float] = time.monotonic) -> dict:
+def executar_sincronizacao(
+    api: Any,
+    config: JobConfiguration,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict:
     """Processa no máximo uma janela e retorna somente códigos técnicos.
 
     Cada etapa é autorizada pelo segredo delegado no banco. A configuração do
@@ -166,11 +204,30 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
     )
 
     def step(job: dict, action: str, payload: dict | None = None):
-        """Encaminha somente ações fechadas e respeita o prazo antes de cada RPC."""
-        if clock() >= deadline:
-            raise SyncJobError("O orçamento de execução terminou.")
-        return api.sync_job_rpc("sync_job_step", {"p_secret": config.secret, "p_claim": job["claim"],
-                                "p_action": action, "p_payload": payload or {}})
+        """Encaminha somente ações fechadas, respeita prazo e aplica retry transitório."""
+        retryable = action in {"authorize", "stage", "preview"}
+        attempt = 0
+        while True:
+            if clock() >= deadline:
+                raise SyncJobError("O orçamento de execução terminou.")
+            try:
+                return api.sync_job_rpc(
+                    "sync_job_step",
+                    {
+                        "p_secret": config.secret,
+                        "p_claim": job["claim"],
+                        "p_action": action,
+                        "p_payload": payload or {},
+                    },
+                )
+            except Exception as exc:
+                if not retryable or attempt >= len(TRANSIENT_RETRY_DELAYS) or not _is_transient_rpc_error(exc):
+                    raise
+                delay = TRANSIENT_RETRY_DELAYS[attempt]
+                if clock() + delay >= deadline:
+                    raise
+                sleep(delay)
+                attempt += 1
 
     def authorize(job: dict) -> None:
         """Revalida autorização e vínculo, sem solicitar uma sessão humana."""
@@ -261,8 +318,12 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
             raise SyncJobError("O estado do lote não permite preparar a sincronização.")
         control = {"p_run_id": _uuid(run.get("id")), "p_claim_token": _uuid(run.get("claim_token"))}
         stage = "stage"
-        for offset in range(0, len(rows), 100):
-            step(job, "stage", {**control, "p_page": offset // 100 + 1, "p_rows": rows[offset:offset + 100]})
+        for offset in range(0, len(rows), STAGE_PAGE_SIZE):
+            step(
+                job,
+                "stage",
+                {**control, "p_page": offset // STAGE_PAGE_SIZE + 1, "p_rows": rows[offset:offset + STAGE_PAGE_SIZE]},
+            )
         stage = "preview"
         preview = step(job, "preview", control)
         _validar_resultado(preview, job, completed=False, count=len(rows), quantity=quantity, control=control)
@@ -276,9 +337,24 @@ def executar_sincronizacao(api: Any, config: JobConfiguration, *, clock: Callabl
         finish(job)
         return {"status": "completed", "resumed": False}
     except Exception as exc:
-        # Registra apenas estágio, tipo e mensagem fixa interna (sem tokens/PII).
-        safe_reason = str(exc)[:180] if isinstance(exc, (ContratoInvalido, GestaoClickError, SyncJobError, ValueError)) else ""
-        print(json.dumps({"diag_stage": stage, "diag_type": type(exc).__name__, "diag_reason": safe_reason}, ensure_ascii=False), file=sys.stderr)
+        # Registra apenas estágio, tipo e motivo técnico validado (sem tokens/PII).
+        if isinstance(exc, (ContratoInvalido, GestaoClickError, SyncJobError, ValueError)):
+            safe_reason = str(exc)[:180]
+        elif isinstance(exc, AppError):
+            safe_reason = _safe_app_reason(exc)[:180]
+        else:
+            safe_reason = ""
+        diagnostic = {"diag_stage": stage, "diag_type": type(exc).__name__, "diag_reason": safe_reason}
+        if isinstance(exc, AppError):
+            # Somente metadados técnicos validados; nunca incluir texto/corpo da resposta.
+            http_status = getattr(exc, "http_status", None)
+            sqlstate = getattr(exc, "sqlstate", None)
+            if type(http_status) is int and 100 <= http_status <= 599:
+                diagnostic["diag_http_status"] = http_status
+            if isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+                diagnostic["diag_sqlstate"] = sqlstate
+            diagnostic["diag_internal_type"] = type(exc).__name__
+        print(json.dumps(diagnostic, ensure_ascii=False), file=sys.stderr)
         # Mensagem externa pode conter tokens, PII ou parâmetros. Nada disso é
         # impresso, retornado ou enviado ao banco. Falha ao registrar fail mantém
         # o lease até expirar; a mesma janela será retomada sem avanço antecipado.

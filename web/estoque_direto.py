@@ -111,7 +111,7 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
     st.caption("Saldo da consulta e vendas brutas dos sete dias completos anteriores. "
                "A cobertura é uma estimativa sem ajuste de devoluções, reservas ou períodos de ruptura.")
     # Autorização única vem da configuração Master em Administração.
-    auto = st.toggle("Atualizar a cada 5 minutos nesta tela", key=chave + "_auto")
+    auto = st.toggle("Atualizar a cada 5 minutos nesta tela", value=True, key=chave + "_auto")
 
     def verificar():
         atual = auth.require("integrations.manage")
@@ -131,7 +131,7 @@ def painel_estoque(servico, contexto, loja, *, planejar=False):
         manual = st.button("Atualizar agora", key=chave + "_ler", type="primary", width="stretch",
                            help="Consulta saldo e vendas desta loja sem esperar a atualização automática.")
         if manual or (
-            auto and (not salvo or monotonic() >= salvo[1])
+            auto and salvo is not None and monotonic() >= salvo[1]
         ):
             try:
                 fim = datetime.now(FUSO).date() - timedelta(days=1)

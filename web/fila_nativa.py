@@ -60,13 +60,9 @@ def painel(servico, contexto):
     if len(datas) != 2 or not 0 <= (datas[1] - datas[0]).days < 7:
         st.info("Escolha de um a sete dias consecutivos.")
         return
-    if not st.checkbox("Autorizo consultar a loja e as vendas do período no GestãoClick", key="fila_autorizar"):
-        st.button("Atualizar agora", key="fila_nativa_inativa", disabled=True, width="stretch",
-                  help="Autorize a consulta acima para atualizar os pedidos.")
-        return
-    auto = st.toggle("Atualizar a cada 5 minutos enquanto esta tela estiver aberta", key="fila_auto")
+    auto = st.toggle("Atualizar a cada 5 minutos enquanto esta tela estiver aberta", value=True, key="fila_auto")
     if auto:
-        st.caption("Cada atualização consome consultas da cota da API.")
+        st.caption("Atualização periódica ativa para esta tela.")
     escopo = (assinatura, tuple(datas), validated_scope(_secrets(), contexto.profile.organization_id))
     chave = "_fila_nativa_leitura"
 
@@ -86,7 +82,7 @@ def painel(servico, contexto):
             st.session_state.pop(chave, None)
         manual = st.button("Atualizar agora", key="fila_nativa_consultar", type="primary", width="stretch",
                            help="Consulta os pedidos em separação do período escolhido imediatamente.")
-        if manual or (auto and (not anterior or monotonic() >= anterior[1])):
+        if manual or (auto and anterior is not None and monotonic() >= anterior[1]):
             try:
                 with st.spinner("Conferindo situações e vendas da loja…"):
                     loja, pedidos = consultar(auth, _secrets, assinatura, *datas)
